@@ -60,7 +60,22 @@ export class AplicacionesSeeder implements OnModuleInit {
       {
         nombre: 'Alertas',
         descripcion:
-          'Icono de alertas: facturas por vencer, próximas calibraciones e inventario bajo el mínimo (cada grupo ve solo las de sus módulos)',
+          'Icono de alertas con TODAS las alertas: facturas por vencer, próximas calibraciones e inventario bajo el mínimo (requiere además acceso a cada módulo)',
+      },
+      {
+        nombre: 'Alertas Facturas',
+        descripcion:
+          'Alertas de facturas vencidas o por vencer (requiere además Gestion Financiera)',
+      },
+      {
+        nombre: 'Alertas Calibraciones',
+        descripcion:
+          'Alertas de próximos equipos a calibrar (requiere además Gestion Financiera o Recepcion Equipos)',
+      },
+      {
+        nombre: 'Alertas Inventario',
+        descripcion:
+          'Alertas de insumos bajo el mínimo (requiere además Inventario)',
       },
     ];
 
