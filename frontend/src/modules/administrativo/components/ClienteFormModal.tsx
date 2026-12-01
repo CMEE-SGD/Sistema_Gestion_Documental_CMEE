@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, X } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import { PROVINCIAS_ECUADOR } from '../../../shared/data/provincias';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -13,8 +14,11 @@ interface ClienteFormState {
   ruc: string;
   representante: string;
   direccion: string;
+  provincia: string;
+  ciudad: string;
   telefono: string;
   email: string;
+  tipo: 'CIVIL' | 'MILITAR';
 }
 
 export interface ClienteInstitucionalCreado {
@@ -23,6 +27,8 @@ export interface ClienteInstitucionalCreado {
   ruc: string | null;
   representante: string;
   direccion: string;
+  provincia?: string | null;
+  ciudad?: string | null;
   telefono: string;
   email: string | null;
   tipo: 'CIVIL' | 'MILITAR';
@@ -42,8 +48,11 @@ const EMPTY_FORM: ClienteFormState = {
   ruc: '',
   representante: '',
   direccion: '',
+  provincia: '',
+  ciudad: '',
   telefono: '',
   email: '',
+  tipo: 'CIVIL',
 };
 
 // ---------------------------------------------------------------------------
@@ -67,8 +76,11 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
             ruc: cliente.ruc ?? '',
             representante: cliente.representante,
             direccion: cliente.direccion,
+            provincia: cliente.provincia ?? '',
+            ciudad: cliente.ciudad ?? '',
             telefono: cliente.telefono,
             email: cliente.email ?? '',
+            tipo: cliente.tipo ?? 'CIVIL',
           }
         : EMPTY_FORM,
     );
@@ -88,8 +100,11 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
         ruc: data.ruc.trim() || undefined,
         representante: data.representante.trim(),
         direccion: data.direccion.trim(),
+        provincia: data.provincia || undefined,
+        ciudad: data.ciudad.trim() || undefined,
         telefono: data.telefono.trim(),
         email: data.email.trim() || undefined,
+        tipo: data.tipo,
       };
       const res = esEdicion
         ? await api.patch<ClienteInstitucionalCreado>(
@@ -115,7 +130,9 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
   if (!open) return null;
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >,
   ) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -216,6 +233,33 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
               )}
             </div>
 
+            {/* Tipo de cliente: los militares no pagan ni se facturan */}
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">
+                Tipo de cliente <span className="text-destructive">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['CIVIL', 'Civil', 'Se cobra y se factura'],
+                  ['MILITAR', 'Militar', 'Sin costo: no se cobra ni se factura'],
+                ] as const).map(([valor, titulo, ayuda]) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    onClick={() => setForm({ ...form, tipo: valor })}
+                    className={`rounded-lg border-2 px-3 py-2 text-left text-sm transition-colors ${
+                      form.tipo === valor
+                        ? 'border-primary bg-primary/5 text-foreground'
+                        : 'border-border text-muted-foreground hover:border-primary/40'
+                    }`}
+                  >
+                    <span className="block font-medium">{titulo}</span>
+                    <span className="block text-xs">{ayuda}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* RUC / Teléfono */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -310,6 +354,41 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
                   {errors.direccion}
                 </p>
               )}
+            </div>
+
+            {/* Provincia / Ciudad — ubican al cliente en el mapa de calor */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-foreground">
+                  Provincia
+                </label>
+                <select
+                  name="provincia"
+                  value={form.provincia}
+                  onChange={handleChange}
+                  className={inputClass('provincia')}
+                >
+                  <option value="">Sin especificar</option>
+                  {PROVINCIAS_ECUADOR.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-foreground">
+                  Ciudad
+                </label>
+                <input
+                  type="text"
+                  name="ciudad"
+                  placeholder="Ej: Quito"
+                  value={form.ciudad}
+                  onChange={handleChange}
+                  className={inputClass('ciudad')}
+                />
+              </div>
             </div>
           </div>
 

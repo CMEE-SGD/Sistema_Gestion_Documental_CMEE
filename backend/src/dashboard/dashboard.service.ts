@@ -1,5 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+
+// Etiquetas de fecha del sistema: año-mes-día (2026-11-13) y año-mes (2026-11).
+const dos = (n: number) => String(n).padStart(2, '0');
+const etiquetaDia = (d: Date) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+const etiquetaMes = (d: Date) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}`;
 
 @Injectable()
 export class DashboardService {
@@ -7,7 +12,6 @@ export class DashboardService {
 
   async getClientesStats(periodo: string = 'ultimos30', mes?: string, anio?: string) {
     const today = new Date();
-    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
     let startDate: Date;
     let endDate: Date;
@@ -20,7 +24,7 @@ export class DashboardService {
         const daysInMonth = endDate.getDate();
         for (let d = 1; d <= daysInMonth; d++) {
           const dt = new Date(today.getFullYear(), today.getMonth(), d);
-          bucketsMap.set(`${dt.getDate()} ${monthNames[dt.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(dt), 0);
         }
         break;
       }
@@ -32,7 +36,7 @@ export class DashboardService {
         const daysInMonth = endDate.getDate();
         for (let d = 1; d <= daysInMonth; d++) {
           const dt = new Date(prevYear, prevMonth, d);
-          bucketsMap.set(`${dt.getDate()} ${monthNames[dt.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(dt), 0);
         }
         break;
       }
@@ -40,7 +44,7 @@ export class DashboardService {
         startDate = new Date(today.getFullYear(), 0, 1);
         endDate = new Date(today.getFullYear(), 11, 31, 23, 59, 59);
         for (let m = 0; m < 12; m++) {
-          bucketsMap.set(`${monthNames[m]} ${today.getFullYear().toString().slice(-2)}`, 0);
+          bucketsMap.set(`${today.getFullYear()}-${String(m + 1).padStart(2, '0')}`, 0);
         }
         break;
       }
@@ -52,7 +56,7 @@ export class DashboardService {
         const daysInMonth = endDate.getDate();
         for (let d = 1; d <= daysInMonth; d++) {
           const dt = new Date(y, m - 1, d);
-          bucketsMap.set(`${dt.getDate()} ${monthNames[dt.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(dt), 0);
         }
         break;
       }
@@ -65,7 +69,7 @@ export class DashboardService {
         for (let i = 29; i >= 0; i--) {
           const d = new Date();
           d.setDate(today.getDate() - i);
-          bucketsMap.set(`${d.getDate()} ${monthNames[d.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(d), 0);
         }
         break;
       }
@@ -123,9 +127,9 @@ export class DashboardService {
     // era correcto (se calcula aparte, sin pasar por los buckets).
     const getBucketKey = (d: Date) => {
       if (periodo === 'esteAnio') {
-        return `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(-2)}`;
+        return etiquetaMes(d);
       }
-      return `${d.getDate()} ${monthNames[d.getMonth()]}`;
+      return etiquetaDia(d);
     };
 
     // 1. Clientes Atendidos Serie
@@ -218,7 +222,6 @@ export class DashboardService {
     laboratorioId?: string,
   ) {
     const today = new Date();
-    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
     // Filtro opcional por laboratorio (se aplica a todas las consultas).
     const labFilter = laboratorioId
@@ -238,7 +241,7 @@ export class DashboardService {
         const daysInMonth = endDate.getDate();
         for (let d = 1; d <= daysInMonth; d++) {
           const dt = new Date(today.getFullYear(), today.getMonth(), d);
-          bucketsMap.set(`${dt.getDate()} ${monthNames[dt.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(dt), 0);
         }
         break;
       }
@@ -250,7 +253,7 @@ export class DashboardService {
         const daysInMonth = endDate.getDate();
         for (let d = 1; d <= daysInMonth; d++) {
           const dt = new Date(prevYear, prevMonth, d);
-          bucketsMap.set(`${dt.getDate()} ${monthNames[dt.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(dt), 0);
         }
         break;
       }
@@ -258,7 +261,7 @@ export class DashboardService {
         startDate = new Date(today.getFullYear(), 0, 1);
         endDate = new Date(today.getFullYear(), 11, 31, 23, 59, 59);
         for (let m = 0; m < 12; m++) {
-          bucketsMap.set(`${monthNames[m]} ${today.getFullYear().toString().slice(-2)}`, 0);
+          bucketsMap.set(`${today.getFullYear()}-${String(m + 1).padStart(2, '0')}`, 0);
         }
         break;
       }
@@ -279,13 +282,13 @@ export class DashboardService {
             const dt = new Date(inicioSemana);
             dt.setDate(inicioSemana.getDate() + d);
             if (dt > endDate) break;
-            bucketsMap.set(`${dt.getDate()}-${dt.getMonth() + 1}-${dt.getFullYear().toString().slice(-2)}`, 0);
+            bucketsMap.set(etiquetaDia(dt), 0);
           }
         } else {
           for (let d = 0; d < duracionDias; d++) {
             const dt = new Date(ini);
             dt.setDate(ini.getDate() + d);
-            bucketsMap.set(`${dt.getDate()}-${dt.getMonth() + 1}-${dt.getFullYear().toString().slice(-2)}`, 0);
+            bucketsMap.set(etiquetaDia(dt), 0);
           }
         }
         break;
@@ -299,7 +302,7 @@ export class DashboardService {
         for (let i = 29; i >= 0; i--) {
           const d = new Date();
           d.setDate(today.getDate() - i);
-          bucketsMap.set(`${d.getDate()} ${monthNames[d.getMonth()]}`, 0);
+          bucketsMap.set(etiquetaDia(d), 0);
         }
         break;
       }
@@ -308,15 +311,15 @@ export class DashboardService {
     const dateFilter = { gte: startDate, lte: endDate };
 
     const getBucketKey = (d: Date) => {
-      if (periodo === 'esteAnio') return `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(-2)}`;
+      if (periodo === 'esteAnio') return etiquetaMes(d);
       if (periodo === 'personalizado') {
         // Para rangos diarios o semanales. Los buckets de día usan "d MMM"
         // indistintamente del año; para evitar colisiones entre dos períodos
         // con el mismo día en distinto año (p.ej. rango 20 Dic 2025 - 10 Ene
         // 2026) normalizamos el formato a d-M-yy.
-        return `${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear().toString().slice(-2)}`;
+        return etiquetaDia(d);
       }
-      return `${d.getDate()} ${monthNames[d.getMonth()]}`;
+      return etiquetaDia(d);
     };
 
     // Comparativo: misma duración del período, inmediatamente anterior.
@@ -494,5 +497,151 @@ export class DashboardService {
         equiposCalibradosPrevTotal: prevFinalizados,
       },
     };
+  }
+
+  // Equipos por provincia del cliente para el mapa de calor. Un equipo cuenta
+  // como calibrado si ya tiene fecha de calibración o llegó a FINALIZADO; si no,
+  // está por calibrar. "Próximos" son los que vencen en los próximos `dias`.
+  async getMapaCalor(dias: number = 60) {
+    const { hoy, limite } = this.ventanaProximos(dias);
+
+    const equipos = await this.prisma.equipoRecepcion.findMany({
+      select: {
+        estado: true,
+        fecha_calibracion: true,
+        fecha_proxima_calibracion: true,
+        orden_trabajo: {
+          select: {
+            cliente: {
+              select: { id: true, nombre: true, provincia: true, ciudad: true },
+            },
+          },
+        },
+      },
+    });
+
+    type Conteo = { calibrados: number; porCalibrar: number; proximos: number };
+    type Empresa = Conteo & { id: number; nombre: string; ciudad: string | null };
+    type Fila = Conteo & { provincia: string; empresas: Map<number, Empresa> };
+    const porProvincia = new Map<string, Fila>();
+    let sinProvincia = 0;
+
+    for (const e of equipos) {
+      const { id, nombre, provincia, ciudad } = e.orden_trabajo.cliente;
+      if (!provincia) {
+        sinProvincia++;
+        continue;
+      }
+      let fila = porProvincia.get(provincia);
+      if (!fila) {
+        fila = {
+          provincia,
+          calibrados: 0,
+          porCalibrar: 0,
+          proximos: 0,
+          empresas: new Map(),
+        };
+        porProvincia.set(provincia, fila);
+      }
+      let empresa = fila.empresas.get(id);
+      if (!empresa) {
+        empresa = { id, nombre, ciudad, calibrados: 0, porCalibrar: 0, proximos: 0 };
+        fila.empresas.set(id, empresa);
+      }
+
+      const calibrado =
+        e.fecha_calibracion !== null || e.estado === 'FINALIZADO';
+      const proxima = e.fecha_proxima_calibracion;
+      const proximo = !!proxima && proxima >= hoy && proxima <= limite;
+
+      for (const c of [fila, empresa]) {
+        if (calibrado) c.calibrados++;
+        else c.porCalibrar++;
+        if (proximo) c.proximos++;
+      }
+    }
+
+    return {
+      dias,
+      sinProvincia,
+      provincias: [...porProvincia.values()]
+        .map(({ empresas, ...resto }) => ({
+          ...resto,
+          clientes: empresas.size,
+          // Las más activas primero; el frontend reordena según el filtro.
+          empresas: [...empresas.values()].sort(
+            (a, b) => b.calibrados - a.calibrados || a.nombre.localeCompare(b.nombre, 'es'),
+          ),
+        }))
+        .sort((a, b) => a.provincia.localeCompare(b.provincia, 'es')),
+    };
+  }
+
+  // Hoy (a medianoche) y el límite de la ventana "próximos N días".
+  private ventanaProximos(dias: number) {
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const limite = new Date(hoy);
+    limite.setDate(limite.getDate() + dias);
+    return { hoy, limite };
+  }
+
+  // Equipos de una empresa para el detalle del mapa de calor. Aplica las mismas
+  // reglas de getMapaCalor: calibrado, próximo a vencer y (aquí además) vencido.
+  async getMapaCalorEmpresa(clienteId: number, dias: number = 60) {
+    const cliente = await this.prisma.clienteInstitucional.findUnique({
+      where: { id: clienteId },
+      select: { id: true, nombre: true, provincia: true, ciudad: true },
+    });
+    if (!cliente) {
+      throw new NotFoundException(`Cliente con ID ${clienteId} no encontrado`);
+    }
+
+    const { hoy, limite } = this.ventanaProximos(dias);
+    const equipos = await this.prisma.equipoRecepcion.findMany({
+      where: { orden_trabajo: { cliente_id: clienteId } },
+      select: {
+        id: true,
+        equipo_descripcion: true,
+        marca: true,
+        modelo: true,
+        codigo_serie: true,
+        codigo_cmee: true,
+        estado: true,
+        fecha_calibracion: true,
+        fecha_proxima_calibracion: true,
+        laboratorio: { select: { nombre: true } },
+        orden_trabajo: { select: { orden_trabajo_fisica: true } },
+      },
+    });
+
+    const filas = equipos.map((e) => {
+      const proxima = e.fecha_proxima_calibracion;
+      return {
+        id: e.id,
+        descripcion: e.equipo_descripcion,
+        marca: e.marca,
+        modelo: e.modelo,
+        serie: e.codigo_serie,
+        codigoCmee: e.codigo_cmee,
+        laboratorio: e.laboratorio.nombre,
+        orden: e.orden_trabajo.orden_trabajo_fisica,
+        estado: e.estado,
+        fechaCalibracion: e.fecha_calibracion,
+        fechaProximaCalibracion: proxima,
+        calibrado: e.fecha_calibracion !== null || e.estado === 'FINALIZADO',
+        proximo: !!proxima && proxima >= hoy && proxima <= limite,
+        vencido: !!proxima && proxima < hoy,
+      };
+    });
+
+    // Los calibrados más recientes primero; los que aún no tienen fecha, al final.
+    filas.sort((a, b) => {
+      const fa = a.fechaCalibracion?.getTime() ?? -Infinity;
+      const fb = b.fechaCalibracion?.getTime() ?? -Infinity;
+      return fb - fa || a.id - b.id;
+    });
+
+    return { dias, cliente, equipos: filas };
   }
 }

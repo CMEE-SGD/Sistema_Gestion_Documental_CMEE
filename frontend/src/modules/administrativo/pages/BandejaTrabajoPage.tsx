@@ -32,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '../../../shared/utils/utils';
-import { abrirPdfProtegido } from '../../../shared/utils/abrirPdfProtegido';
+import { abrirCertificado } from '../../../shared/utils/abrirCertificado';
 import api from '../../../core/api/axios';
 import { getUsuarioActual } from '../../../shared/hooks/useAuth';
 import { esUsuarioAdministrador, tienePermiso } from '../../../shared/utils/auth';
@@ -49,6 +49,7 @@ import EditarOrdenModal from '../components/EditarOrdenModal';
 import VistaDetalleEquipo from '../components/VistaDetalleEquipo';
 import { type OrdenTrabajoDetalle, otrosLaboratorios } from '../components/VistaDetalleOrden';
 
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -96,6 +97,8 @@ function formatDate(dateStr: string | null | undefined): string {
  * sobre la orden completa). El backend la valida de nuevo al crear/importar.
  */
 function esOrdenFacturable(orden: OrdenTrabajoDetalle): boolean {
+  // Las órdenes sin costo (clientes militares) no se facturan.
+  if (orden.condicion_pago === 'SIN_COSTO') return false;
   const equipos = orden.equipos ?? [];
   return equipos.length > 0 && equipos.every((e) => e.estado === 'FINALIZADO');
 }
@@ -656,7 +659,7 @@ export default function BandejaTrabajoPage() {
   const navigate = useNavigate();
 
   const queryClient = useQueryClient();
-  const { alert, pedirMotivo } = useAlert();
+  const { alert, confirm, pedirMotivo } = useAlert();
   const { toast } = useToast();
 
   // --- RBAC / ABAC flags derived from the permission helpers ---
@@ -852,6 +855,7 @@ export default function BandejaTrabajoPage() {
       nombre?: string | null;
       monto?: number | string | null;
     } | null;
+    clienteMilitar?: boolean;
   } | null>(null);
   const [isFirmaModalOpen, setIsFirmaModalOpen] = useState(false);
   const [selectedFirma, setSelectedFirma] = useState<{
@@ -871,13 +875,13 @@ export default function BandejaTrabajoPage() {
     tipo: 'reporte' | 'certificado',
   ) => {
     try {
-      await abrirPdfProtegido(
-        `${import.meta.env.VITE_API_URL}/certificados/download/${certificadoId}?tipo=${tipo}`,
-      );
+      await abrirCertificado(certificadoId, tipo, confirm);
     } catch (err) {
-      console.error('Error al descargar certificado:', err);
       await alert({
-        message: `No se pudo abrir el ${tipo === 'certificado' ? 'certificado' : 'reporte'}`,
+        message:
+          err instanceof Error
+            ? err.message
+            : `No se pudo abrir el ${tipo === 'certificado' ? 'certificado' : 'reporte'}`,
       });
     }
   };
@@ -1048,16 +1052,14 @@ export default function BandejaTrabajoPage() {
             ))}
           </select>
 
-          <input
-            type="date"
+          <CampoFecha
             value={fechaDesde}
             onChange={(e) => setFechaDesde(e.target.value)}
             title="Desde fecha de ingreso"
             aria-label="Filtrar desde fecha de ingreso"
             className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
-          <input
-            type="date"
+          <CampoFecha
             value={fechaHasta}
             onChange={(e) => setFechaHasta(e.target.value)}
             title="Hasta fecha de ingreso"
@@ -1489,6 +1491,7 @@ export default function BandejaTrabajoPage() {
                                     nombre: req.orden.comprobante_nombre ?? null,
                                     monto: req.orden.monto_comprobante ?? null,
                                   },
+                                  clienteMilitar: req.orden.cliente?.tipo === 'MILITAR',
                                 });
                                 setIsEntregaModalOpen(true);
                               }}
@@ -1624,6 +1627,7 @@ export default function BandejaTrabajoPage() {
         ordenId={selectedEntrega?.ordenId ?? null}
         ordenFisica={selectedEntrega?.ordenFisica}
         comprobanteActual={selectedEntrega?.comprobanteActual}
+        clienteMilitar={selectedEntrega?.clienteMilitar}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ['bandeja-trabajo'] });
         }}

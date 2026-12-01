@@ -7,6 +7,7 @@ import { useToast } from '../../../shared/components/molecules/Toast';
 import { descifrarPdf } from '../../../shared/utils/firma-pdf/descifrarPdf';
 import { pdfEstaCifrado } from '../../../shared/utils/firma-pdf/pdfEstaCifrado';
 
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
@@ -239,7 +240,7 @@ export default function SubirCertificadoModal({
     if (fechaProxima < fechaCalibracion) {
       await alert({
         message:
-          'La fecha de próxima calibración debe ser posterior a la fecha de calibración.',
+          'La tentativa de próxima calibración debe ser posterior a la fecha de calibración.',
       });
       return;
     }
@@ -318,9 +319,8 @@ export default function SubirCertificadoModal({
                   Fecha de calibración{' '}
                   <span className="text-destructive">*</span>
                 </label>
-                <input
+                <CampoFecha
                   id="fecha-calibracion"
-                  type="date"
                   value={fechaCalibracion}
                   onChange={(e) => setFechaCalibracion(e.target.value)}
                   className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -331,12 +331,11 @@ export default function SubirCertificadoModal({
                   htmlFor="fecha-proxima"
                   className="mb-1.5 block text-sm font-medium text-foreground"
                 >
-                  Fecha de próxima calibración{' '}
+                  Tentativa de próxima calibración{' '}
                   <span className="text-destructive">*</span>
                 </label>
-                <input
+                <CampoFecha
                   id="fecha-proxima"
-                  type="date"
                   min={fechaCalibracion}
                   value={fechaProxima}
                   onChange={(e) => setFechaProxima(e.target.value)}
@@ -346,12 +345,12 @@ export default function SubirCertificadoModal({
             </div>
             <p className="text-xs text-muted-foreground">
               Corresponde a las fechas declaradas en el certificado: cuándo se
-              calibró el equipo y cuándo vence la próxima calibración (base de
+              calibró el equipo y la tentativa de próxima calibración (base de
               las alertas de próxima calibración).
             </p>
             {fechaProxima && fechaProxima < fechaCalibracion && (
               <p className="text-xs text-destructive">
-                La fecha de próxima calibración debe ser posterior a la fecha
+                La tentativa de próxima calibración debe ser posterior a la fecha
                 de calibración.
               </p>
             )}
