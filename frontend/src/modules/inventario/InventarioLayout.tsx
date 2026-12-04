@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeftRight, Package, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, FileSignature, Package, TriangleAlert, Wrench } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import Navbar from '../../shared/components/organisms/Navbar';
 import { LayoutUIContext } from '../../shared/context/LayoutUIContext';
@@ -49,6 +49,18 @@ export const InventarioLayout = () => {
       name: 'Movimientos',
       path: '/inventario/movimientos',
       icon: <ArrowLeftRight className="w-4 h-4" />,
+      badge: 0,
+    },
+    {
+      name: 'Bienes y equipos',
+      path: '/inventario/bienes',
+      icon: <Wrench className="w-4 h-4" />,
+      badge: 0,
+    },
+    {
+      name: 'Actas de entrega',
+      path: '/inventario/actas',
+      icon: <FileSignature className="w-4 h-4" />,
       badge: 0,
     },
   ];

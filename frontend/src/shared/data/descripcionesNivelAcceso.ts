@@ -79,8 +79,8 @@ export const DESCRIPCION_NIVELES: Record<string, Partial<Record<number, string>>
     1: 'Ver productos y movimientos',
     2: 'Ver productos y movimientos',
     3: 'Ver productos y movimientos',
-    4: 'Editar y registrar movimientos',
-    5: 'Dar de baja productos',
+    4: 'Editar, registrar entradas y crear actas',
+    5: 'Dar de baja productos y ajustar stock a la baja',
   },
   // Alertas: cualquier nivel las habilita. Cada tipo exige además que el grupo
   // tenga acceso al módulo de donde salen sus datos.

@@ -188,6 +188,19 @@ model Persona {
   compensaciones_autorizadas        SolicitudCompensacion[] @relation("PersonaResuelveCompensacion")
   egresos_registrados               Egreso[]                @relation("PersonaRegistraEgreso")
   movimientos_inventario            MovimientoInventario[]  @relation("MovInventarioPersona")
+  actas_autoriza                    ActaEntrega[]           @relation("ActaAutoriza")
+  actas_entrega                     ActaEntrega[]           @relation("ActaEntregaPor")
+  actas_recibe                      ActaEntrega[]           @relation("ActaRecibe")
+  actas_creadas                     ActaEntrega[]           @relation("ActaCreadaPor")
+  actas_firmas                      ActaEntregaFirma[]      @relation("ActaFirmante")
+  prestamos_autoriza                PrestamoBien[]          @relation("PrestamoAutoriza")
+  prestamos_entrega                 PrestamoBien[]          @relation("PrestamoEntrega")
+  prestamos_recibe                  PrestamoBien[]          @relation("PrestamoRecibe")
+  prestamos_tecnico                 PrestamoBien[]          @relation("PrestamoTecnico")
+  prestamos_firmas                  PrestamoFirma[]         @relation("PrestamoFirmante")
+  informes_elaborados               InformeBien[]           @relation("InformeTecnico")
+  informes_resueltos                InformeBien[]           @relation("InformeResuelto")
+  enlaces_firma                     EnlaceFirma[]           @relation("EnlaceFirmante")
 
   @@map("persona")
 }
@@ -2031,6 +2044,7 @@ model Producto {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   movimientos MovimientoInventario[]
+  actas       ActaEntregaDetalle[]
 
   @@index([categoria_id])
   @@map("productos_inventario")
@@ -2054,6 +2068,10 @@ model MovimientoInventario {
 
   registrado_por_id Int?
   registrado_por    Persona? @relation("MovInventarioPersona", fields: [registrado_por_id], references: [id])
+
+  // Acta de entrega-recepción que originó la salida (si la hubo).
+  acta_id Int?
+  acta    ActaEntrega? @relation(fields: [acta_id], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
@@ -2194,4 +2212,280 @@ model NotaEntregaOrdenEquipo {
 
   @@unique([nota_entrega_id, orden])
   @@map("notas_entrega_orden_equipos")
+}
+
+// ==========================================
+// ACTAS DE ENTREGA-RECEPCIÓN DEL INVENTARIO
+// Documento numerado que respalda una salida de insumos con tres firmas
+// electrónicas sobre el mismo PDF: quien AUTORIZA, quien ENTREGA y quien
+// RECIBE, en ese orden. El stock se descuenta al registrarse la última firma.
+// El PDF se guarda en la base (no en /uploads, que se sirve sin sesión).
+// ==========================================
+enum EstadoActa {
+  PENDIENTE_AUTORIZACION
+  PENDIENTE_ENTREGA
+  PENDIENTE_RECEPCION
+  ENTREGADA
+  ANULADA
+}
+
+enum RolFirmaActa {
+  AUTORIZA
+  ENTREGA
+  RECIBE
+}
+
+model ActaEntrega {
+  id      Int              @id @default(autoincrement())
+  codigo  String           @unique @db.VarChar(30)
+  // Código del QR del sello: lleva a la página pública de verificación.
+  codigo_verificacion String @unique @db.VarChar(40)
+  estado  EstadoActa       @default(PENDIENTE_AUTORIZACION)
+  motivo  MotivoMovimiento
+  destino String           @db.VarChar(200)
+
+  autoriza_id Int
+  autoriza    Persona @relation("ActaAutoriza", fields: [autoriza_id], references: [id], onDelete: Restrict)
+  entrega_id  Int
+  entrega     Persona @relation("ActaEntregaPor", fields: [entrega_id], references: [id], onDelete: Restrict)
+  recibe_id   Int
+  recibe      Persona @relation("ActaRecibe", fields: [recibe_id], references: [id], onDelete: Restrict)
+
+  creada_por_id Int?
+  creada_por    Persona? @relation("ActaCreadaPor", fields: [creada_por_id], references: [id])
+
+  // Última versión firmada del documento.
+  pdf Bytes?
+
+  fecha_entrega  DateTime? @db.Timestamptz
+  anulada_motivo String?   @db.Text
+  anulada_en     DateTime? @db.Timestamptz
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  detalles    ActaEntregaDetalle[]
+  firmas      ActaEntregaFirma[]
+  movimientos MovimientoInventario[]
+  enlaces     EnlaceFirma[]
+
+  @@index([estado])
+  @@map("actas_entrega_inventario")
+}
+
+model ActaEntregaDetalle {
+  id          Int         @id @default(autoincrement())
+  acta_id     Int
+  acta        ActaEntrega @relation(fields: [acta_id], references: [id], onDelete: Cascade)
+  producto_id Int
+  producto    Producto    @relation(fields: [producto_id], references: [id], onDelete: Restrict)
+  cantidad    Decimal     @db.Decimal(12, 3)
+
+  @@unique([acta_id, producto_id])
+  @@map("actas_entrega_detalle")
+}
+
+model ActaEntregaFirma {
+  id         Int          @id @default(autoincrement())
+  acta_id    Int
+  acta       ActaEntrega  @relation(fields: [acta_id], references: [id], onDelete: Cascade)
+  rol        RolFirmaActa
+  persona_id Int
+  persona    Persona      @relation("ActaFirmante", fields: [persona_id], references: [id], onDelete: Restrict)
+
+  // Datos del certificado verificado por el servidor.
+  titular_certificado String  @db.VarChar(200)
+  emisor              String  @db.VarChar(200)
+  numero_serie        String  @db.VarChar(100)
+  titular_coincide    Boolean
+  hash_pdf            String  @db.VarChar(64)
+  // Firmada desde la página pública (sin iniciar sesión).
+  por_enlace          Boolean @default(false)
+
+  firmado_en DateTime @default(now()) @db.Timestamptz
+
+  @@unique([acta_id, rol])
+  @@map("actas_entrega_firmas")
+}
+
+// ==========================================
+// BIENES Y EQUIPOS EN PRÉSTAMO
+// Bienes que se controlan uno por uno (no por cantidad): se entregan con un
+// acta firmada por autoriza, entrega y recibe (custodio), sin fecha límite.
+// Al devolverse, un técnico sube un informe firmado y una persona con nivel 4
+// o 5 lo acepta. Solo un informe "en buenas condiciones" devuelve el bien a
+// bodega; en otro caso queda retenido y la custodia no se libera.
+// ==========================================
+enum EstadoBien {
+  EN_BODEGA
+  RESERVADO
+  PRESTADO
+  EN_REVISION
+  RETENIDO
+  DE_BAJA
+}
+
+enum EstadoPrestamo {
+  PENDIENTE_AUTORIZACION
+  PENDIENTE_ENTREGA
+  PENDIENTE_RECEPCION
+  PRESTADO
+  EN_REVISION
+  RETENIDO
+  CERRADO
+  ANULADO
+}
+
+enum DictamenBien {
+  BUENAS_CONDICIONES
+  CON_NOVEDADES
+  DANADO
+  INCOMPLETO
+}
+
+enum ResolucionInforme {
+  PENDIENTE
+  ACEPTADO
+  RECHAZADO
+}
+
+model Bien {
+  id           Int        @id @default(autoincrement())
+  codigo       String     @unique @db.VarChar(50)
+  nombre       String     @db.VarChar(200)
+  descripcion  String     @db.Text
+  marca        String     @db.VarChar(100)
+  modelo       String     @db.VarChar(100)
+  numero_serie String     @db.VarChar(100)
+  ubicacion    String     @db.VarChar(150)
+  estado       EstadoBien @default(EN_BODEGA)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  prestamos PrestamoBien[]
+
+  @@map("bienes_inventario")
+}
+
+model PrestamoBien {
+  id                Int            @id @default(autoincrement())
+  codigo            String         @unique @db.VarChar(30)
+  // Código del QR del sello: lleva a la página pública de verificación.
+  codigo_verificacion String @unique @db.VarChar(40)
+  bien_id           Int
+  bien              Bien           @relation(fields: [bien_id], references: [id], onDelete: Restrict)
+  estado            EstadoPrestamo @default(PENDIENTE_AUTORIZACION)
+  destino           String         @db.VarChar(200)
+  // Estado del bien al entregarlo: referencia para la devolución.
+  condicion_entrega String         @db.Text
+
+  autoriza_id Int
+  autoriza    Persona @relation("PrestamoAutoriza", fields: [autoriza_id], references: [id], onDelete: Restrict)
+  entrega_id  Int
+  entrega     Persona @relation("PrestamoEntrega", fields: [entrega_id], references: [id], onDelete: Restrict)
+  recibe_id   Int
+  recibe      Persona @relation("PrestamoRecibe", fields: [recibe_id], references: [id], onDelete: Restrict)
+
+  // Última versión firmada del acta.
+  pdf Bytes?
+
+  fecha_entrega          DateTime? @db.Timestamptz
+  fecha_devolucion       DateTime? @db.Timestamptz
+  observacion_devolucion String?   @db.Text
+  tecnico_id             Int?
+  tecnico                Persona?  @relation("PrestamoTecnico", fields: [tecnico_id], references: [id], onDelete: Restrict)
+
+  fecha_cierre  DateTime? @db.Timestamptz
+  // Anulación, baja o reposición: por qué terminó sin volver a bodega.
+  motivo_cierre String?   @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  firmas   PrestamoFirma[]
+  informes InformeBien[]
+  enlaces  EnlaceFirma[]
+
+  @@index([bien_id])
+  @@index([estado])
+  @@map("prestamos_bien")
+}
+
+model PrestamoFirma {
+  id          Int          @id @default(autoincrement())
+  prestamo_id Int
+  prestamo    PrestamoBien @relation(fields: [prestamo_id], references: [id], onDelete: Cascade)
+  rol         RolFirmaActa
+  persona_id  Int
+  persona     Persona      @relation("PrestamoFirmante", fields: [persona_id], references: [id], onDelete: Restrict)
+
+  titular_certificado String  @db.VarChar(200)
+  emisor              String  @db.VarChar(200)
+  numero_serie        String  @db.VarChar(100)
+  titular_coincide    Boolean
+  hash_pdf            String  @db.VarChar(64)
+  por_enlace          Boolean @default(false)
+
+  firmado_en DateTime @default(now()) @db.Timestamptz
+
+  @@unique([prestamo_id, rol])
+  @@map("prestamos_bien_firmas")
+}
+
+model InformeBien {
+  id          Int          @id @default(autoincrement())
+  prestamo_id Int
+  prestamo    PrestamoBien @relation(fields: [prestamo_id], references: [id], onDelete: Cascade)
+  tecnico_id  Int
+  tecnico     Persona      @relation("InformeTecnico", fields: [tecnico_id], references: [id], onDelete: Restrict)
+
+  dictamen             DictamenBien
+  estado_fisico        String       @db.Text
+  funcionamiento       String       @db.Text
+  accesorios_completos Boolean
+  serie_coincide       Boolean
+  observaciones        String       @db.Text
+
+  // PDF del informe, firmado electrónicamente por el técnico.
+  pdf                 Bytes
+  titular_certificado String  @db.VarChar(200)
+  titular_coincide    Boolean
+
+  resolucion      ResolucionInforme @default(PENDIENTE)
+  resuelto_por_id Int?
+  resuelto_por    Persona?          @relation("InformeResuelto", fields: [resuelto_por_id], references: [id])
+  resuelto_en     DateTime?         @db.Timestamptz
+  comentario      String?           @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([prestamo_id])
+  @@map("informes_bien")
+}
+
+// Enlace personal para firmar un acta sin iniciar sesión. Solo se guarda la
+// huella del secreto; sirve una vez, para un paso y una persona.
+model EnlaceFirma {
+  id          Int           @id @default(autoincrement())
+  token_hash  String        @unique @db.VarChar(64)
+  acta_id     Int?
+  acta        ActaEntrega?  @relation(fields: [acta_id], references: [id], onDelete: Cascade)
+  prestamo_id Int?
+  prestamo    PrestamoBien? @relation(fields: [prestamo_id], references: [id], onDelete: Cascade)
+  rol         RolFirmaActa
+  persona_id  Int
+  persona     Persona       @relation("EnlaceFirmante", fields: [persona_id], references: [id], onDelete: Cascade)
+
+  expira_en         DateTime  @db.Timestamptz
+  usado_en          DateTime? @db.Timestamptz
+  revocado_en       DateTime? @db.Timestamptz
+  intentos_fallidos Int       @default(0) @db.SmallInt
+  creado_por_id     Int?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([acta_id])
+  @@index([prestamo_id])
+  @@map("enlaces_firma_inventario")
 }
