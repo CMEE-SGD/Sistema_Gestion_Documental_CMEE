@@ -7,6 +7,7 @@ import { useAlert } from '../../shared/components/molecules/AlertModal';
 import { useToast } from '../../shared/components/molecules/Toast';
 
 import CampoFecha from '../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../shared/components/molecules/SelectBuscable';
 // Toggle rediseñado: Estilo Switch moderno
 const Toggle = ({ label, checked, onChange, icon }: any) => (
     <label className="flex items-center cursor-pointer w-max my-2 group">
@@ -47,7 +48,7 @@ export const UsuarioFormPage = () => {
         const fetchDatos = async () => {
             // 1. Cargar Personas (Recursos)
             try {
-                const resPersonas = await api.get('/personas'); 
+                const resPersonas = await api.get('/personas/selector'); 
                 setPersonas(resPersonas.data);
             } catch (error) {
                 console.error("Error al cargar personas", error);
@@ -250,12 +251,7 @@ export const UsuarioFormPage = () => {
 
                             <div className="flex flex-col gap-1.5">
                                 <label className="text-sm font-semibold text-foreground">Recurso Vinculado <span className="text-destructive">*</span></label>
-                                <select name="persona_id" required value={formData.persona_id} onChange={handleChange} className="border border-input rounded-md px-3 py-2 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm bg-transparent">
-                                    <option value="">Seleccione a quién pertenece esta cuenta</option>
-                                    {personas.map(p => (
-                                        <option key={p.id} value={p.id}>{p.apellidos}, {p.nombre}</option>
-                                    ))}
-                                </select>
+                                <SelectBuscable required value={String(formData.persona_id ?? '')} onChange={v => handleChange({ target: { name: 'persona_id', value: v } } as any)} options={personas.map(p => ({ value: String(p.id), label: `${p.apellidos}, ${p.nombre}` }))} placeholder="Escriba para buscar a quién pertenece esta cuenta" className="border border-input rounded-md px-3 py-2 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm bg-transparent" />
                             </div>
 
                             <div className="flex flex-col gap-1.5">

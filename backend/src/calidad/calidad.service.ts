@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { EstadoNC, CondicionRiesgo, EstadoAuditoria, EstadoTrabajoNC } from '@prisma/client';
+import { EstadoNC, CondicionRiesgo, TipoRiesgo, EstadoAuditoria, EstadoTrabajoNC } from '@prisma/client';
 import { CreateAuditoriaDto } from './dto/create-auditoria.dto';
 import { UpdateAuditoriaDto } from './dto/update-auditoria.dto';
 import { CambiarEstadoAuditoriaDto } from './dto/cambiar-estado-auditoria.dto';
@@ -102,22 +102,6 @@ export class CalidadService {
   constructor(private prisma: PrismaService) {}
 
   // ==================== AUDITORÍAS INTERNAS ====================
-
-  async generarCodigoAuditoria(): Promise<string> {
-    const auditorias = await this.prisma.auditoriaInterna.findMany({
-      select: { codigo: true },
-    });
-    const patron = /^\d{2} \d{6}$/;
-    let max = 0;
-    for (const a of auditorias) {
-      if (patron.test(a.codigo)) {
-        const n = parseInt(a.codigo.slice(3), 10);
-        if (!isNaN(n) && n > max) max = n;
-      }
-    }
-    const year = new Date().getFullYear() % 100;
-    return `${String(year).padStart(2, '0')} ${String(max + 1).padStart(6, '0')}`;
-  }
 
   /**
    * Valida la independencia del equipo auditor (ISO/IEC 17025:2017, 8.8.2):
@@ -1047,10 +1031,11 @@ export class CalidadService {
   }
 
   /**
-   * Código correlativo por tipo: R-0001 (riesgo) / O-0001 (oportunidad).
+   * Código correlativo por tipo: R-0001 (riesgo), O-0001 (oportunidad) /
+   * RA-0001 (riesgo de ensayo de aptitud).
    */
-  private async siguienteNumeroRiesgo(tipo: 'RIESGO' | 'OPORTUNIDAD') {
-    const prefijo = tipo === 'OPORTUNIDAD' ? 'O' : 'R';
+  private async siguienteNumeroRiesgo(tipo: TipoRiesgo) {
+    const prefijo = tipo === 'OPORTUNIDAD' ? 'O' : tipo === 'RIESGO_ENSAYO_APTITUD' ? 'RA' : 'R';
     const items = await this.prisma.riesgoOportunidad.findMany({
       where: { tipo },
       select: { codigo: true },
@@ -1074,8 +1059,21 @@ export class CalidadService {
     return { nivel, condicion: CondicionRiesgo.LEVE };
   }
 
-  async siguienteNumeroRiesgoEndpoint(tipo: 'RIESGO' | 'OPORTUNIDAD') {
+  async siguienteNumeroRiesgoEndpoint(tipo: TipoRiesgo) {
     return this.siguienteNumeroRiesgo(tipo);
+  }
+
+  /**
+   * Laboratorios activos para el campo "Proceso" de los riesgos de ensayo de
+   * aptitud. Lista completa (a diferencia de /laboratorios, que limita al
+   * laboratorio propio a ciertos puestos).
+   */
+  laboratoriosParaRiesgos() {
+    return this.prisma.laboratorio.findMany({
+      where: { activo: true },
+      select: { id: true, codigo: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
   }
 
   async createRiesgo(data: CreateRiesgoDto) {

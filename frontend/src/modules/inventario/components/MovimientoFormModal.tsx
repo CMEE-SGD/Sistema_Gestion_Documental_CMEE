@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { Modal } from '../../../shared/components/molecules/Modal';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
+import { tienePermiso } from '../../../shared/utils/auth';
 import {
   MOTIVO_MOVIMIENTO_OPCIONES,
   ProductoInventario,
@@ -28,12 +30,12 @@ interface Props {
 
 const AYUDA_TIPO: Record<string, string> = {
   ENTRADA: 'Suma al stock (compra, devolución, ingreso).',
-  SALIDA: 'Resta al stock y exige stock suficiente (consumo, merma).',
   AJUSTE: 'Reemplaza el stock por el resultado del conteo físico.',
 };
 
 /**
- * Registrar movimiento de kardex: entrada, salida o ajuste por conteo.
+ * Registrar movimiento de kardex: entrada o ajuste por conteo. Las salidas se
+ * hacen únicamente con un acta de entrega-recepción firmada.
  * Muestra el stock actual y el resultante proyectado antes de confirmar.
  */
 export default function MovimientoFormModal({ isOpen, onClose, producto, productos }: Props) {
@@ -42,8 +44,8 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
   const { toast } = useToast();
 
   const [productoId, setProductoId] = useState('');
-  const [tipo, setTipo] = useState<'ENTRADA' | 'SALIDA' | 'AJUSTE'>('ENTRADA');
-  const [motivo, setMotivo] = useState('CONSUMO_LABORATORIO');
+  const [tipo, setTipo] = useState<'ENTRADA' | 'AJUSTE'>('ENTRADA');
+  const [motivo, setMotivo] = useState('COMPRA');
   const [cantidad, setCantidad] = useState('');
   const [descripcion, setDescripcion] = useState('');
 
@@ -51,7 +53,7 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
     if (!isOpen) return;
     setProductoId(producto ? String(producto.id) : '');
     setTipo('ENTRADA');
-    setMotivo('CONSUMO_LABORATORIO');
+    setMotivo('COMPRA');
     setCantidad('');
     setDescripcion('');
   }, [isOpen, producto]);
@@ -76,11 +78,8 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
 
   let resultante: number | null = null;
   if (seleccionado && cantidadValida) {
-    if (tipo === 'ENTRADA') resultante = stockActual + cantidadNum;
-    else if (tipo === 'SALIDA') resultante = stockActual - cantidadNum;
-    else resultante = cantidadNum;
+    resultante = tipo === 'ENTRADA' ? stockActual + cantidadNum : cantidadNum;
   }
-  const excedeSalida = tipo === 'SALIDA' && resultante !== null && resultante < 0;
 
   const registrarMutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
@@ -103,7 +102,11 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
     },
   });
 
-  const validado = productoId !== '' && motivo !== '' && cantidadValida && !excedeSalida;
+  // Un ajuste que reduce el stock lo exige nivel 5 (el servidor lo valida).
+  const bajaSinPermiso =
+    tipo === 'AJUSTE' && resultante !== null && resultante < stockActual && !tienePermiso('Inventario', 5);
+
+  const validado = productoId !== '' && motivo !== '' && cantidadValida && !bajaSinPermiso;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,8 +148,8 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
 
         <div>
           <span className={labelCls}>Tipo de movimiento *</span>
-          <div className="mt-1 grid grid-cols-3 gap-2">
-            {TIPO_MOVIMIENTO_OPCIONES.map((t) => (
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            {TIPO_MOVIMIENTO_OPCIONES.filter((t) => t.id !== 'SALIDA').map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -162,6 +165,13 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
             ))}
           </div>
           <p className="mt-1 text-xs text-slate-400">{AYUDA_TIPO[tipo]}</p>
+          <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Las salidas se registran con un{' '}
+            <Link to="/inventario/actas" className="font-semibold underline" onClick={onClose}>
+              acta de entrega-recepción
+            </Link>{' '}
+            firmada.
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -202,9 +212,7 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
         {seleccionado && (
           <div
             className={`rounded-md border px-3 py-2 text-sm ${
-              excedeSalida
-                ? 'border-red-300 bg-red-50 text-red-700'
-                : 'border-slate-200 bg-slate-50 text-slate-700'
+              bajaSinPermiso ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-200 bg-slate-50 text-slate-700'
             }`}
           >
             Stock actual:{' '}
@@ -219,9 +227,9 @@ export default function MovimientoFormModal({ isOpen, onClose, producto, product
                 </strong>
               </>
             )}
-            {excedeSalida && (
+            {bajaSinPermiso && (
               <p className="mt-1 text-xs font-medium">
-                La salida excede el stock disponible.
+                Solo el nivel 5 de Inventario puede registrar un ajuste que reduzca el stock.
               </p>
             )}
           </div>

@@ -7,6 +7,9 @@ import AlertasBell from '../molecules/AlertasBell';
 import { useLayoutUI } from '../../context/LayoutUIContext';
 import { tienePermiso } from '../../utils/auth';
 
+// Permisos que habilitan el icono de alertas (ver alertas.service.ts).
+const PERMISOS_ALERTAS = ['Alertas', 'Alertas Facturas', 'Alertas Calibraciones', 'Alertas Inventario'];
+
 const Navbar = () => {
   const { toggleSidebar } = useLayoutUI();
 
@@ -26,8 +29,8 @@ const Navbar = () => {
         <SearchDropdown />
       </div>
       <div className="flex-1 min-w-0" />
-      {/* Alertas: solo grupos con la aplicación "Alertas" (ni el admin la tiene por defecto). */}
-      {tienePermiso('Alertas', 1) && <AlertasBell />}
+      {/* Alertas: grupos con "Alertas" (todas) o con el permiso de algún tipo; ni el admin las tiene por defecto. */}
+      {PERMISOS_ALERTAS.some((p) => tienePermiso(p, 1)) && <AlertasBell />}
       <NotificationBell />
       <UserMenu />
     </nav>

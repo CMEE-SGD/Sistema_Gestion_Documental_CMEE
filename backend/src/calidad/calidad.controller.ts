@@ -120,7 +120,6 @@ export class CalidadController {
     @Request() req?: any,
   ) {
     const data: any = this.parsearJson(dto);
-    data.codigo = await this.calidadService.generarCodigoAuditoria();
     if (file) data.archivo_planificacion = this.guardarArchivo(file, data.codigo, 'planificaciones');
     try {
       return await this.calidadService.createAuditoria(data, req?.user?.persona_id ?? null);
@@ -137,12 +136,6 @@ export class CalidadController {
   @RequireAccess('Gestion de Calidad', 2)
   findAllAuditorias() {
     return this.calidadService.findAllAuditorias();
-  }
-
-  @Get('auditorias/siguiente-codigo')
-  @RequireAccess('Gestion de Calidad', 2)
-  siguienteCodigoAuditoria() {
-    return this.calidadService.generarCodigoAuditoria();
   }
 
   /**
@@ -541,7 +534,16 @@ export class CalidadController {
   @Get('riesgos/siguiente-codigo')
   @RequireAccess('Gestion de Calidad', 2)
   siguienteCodigoRiesgo(@Query('tipo') tipo: string) {
-    return this.calidadService.siguienteNumeroRiesgoEndpoint(tipo === 'OPORTUNIDAD' ? 'OPORTUNIDAD' : 'RIESGO');
+    return this.calidadService.siguienteNumeroRiesgoEndpoint(
+      tipo === 'OPORTUNIDAD' || tipo === 'RIESGO_ENSAYO_APTITUD' ? tipo : 'RIESGO',
+    );
+  }
+
+  // Antes de riesgos/:id para que no lo capture.
+  @Get('riesgos/laboratorios')
+  @RequireAccess('Gestion de Calidad', 2)
+  laboratoriosRiesgos() {
+    return this.calidadService.laboratoriosParaRiesgos();
   }
 
   @Get('riesgos/:id')

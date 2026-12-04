@@ -45,6 +45,13 @@ export class InventarioController {
     });
   }
 
+  // Declarado antes de 'productos/:id' para que no lo capture.
+  @Get('productos/siguiente-codigo')
+  @RequireAccess('Inventario', 4)
+  siguienteCodigo(@Query('categoria_id', ParseIntPipe) categoriaId: number) {
+    return this.inventarioService.siguienteCodigoProducto(categoriaId);
+  }
+
   @Get('productos/:id')
   @RequireAccess('Inventario', 1)
   detalleProducto(@Param('id', ParseIntPipe) id: number) {
@@ -116,7 +123,7 @@ export class InventarioController {
   @RequireAccess('Inventario', 4)
   registrarMovimiento(@Body() dto: CreateMovimientoDto, @Req() req: any) {
     const personaId = req.user?.persona_id ?? null;
-    return this.inventarioService.registrarMovimiento(dto, personaId);
+    return this.inventarioService.registrarMovimiento(dto, personaId, req.user);
   }
 
   // --- Alertas ---

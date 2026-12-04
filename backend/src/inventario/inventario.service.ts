@@ -1,14 +1,19 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, TipoMovimientoInventario } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { conCodigoUnico, prefijoDeCategoria, siguienteCodigo } from './codigos';
 import { CreateProductoDto } from './dto/create-producto.dto';
 import { UpdateProductoDto } from './dto/update-producto.dto';
 import { CreateCategoriaDto, UpdateCategoriaDto } from './dto/create-categoria.dto';
 import { CreateMovimientoDto } from './dto/create-movimiento.dto';
+
+/** Nivel de la aplicación 'Inventario' exigido para ajustar el stock a la baja. */
+export const NIVEL_AJUSTE_A_BAJA = 5;
 
 export interface FiltrosProductos {
   q?: string;
@@ -93,37 +98,45 @@ export class InventarioService {
     return producto;
   }
 
+  /** Código que tomaría el siguiente producto de la categoría. */
+  async siguienteCodigoProducto(categoriaId: number) {
+    const categoria = await this.prisma.categoriaInsumo.findUnique({ where: { id: categoriaId } });
+    if (!categoria) throw new BadRequestException('La categoría indicada no existe');
+    return { codigo: await this.generarCodigo(this.prisma, categoria.nombre) };
+  }
+
+  private async generarCodigo(db: Prisma.TransactionClient, categoria: string) {
+    const prefijo = prefijoDeCategoria(categoria);
+    const existentes = await db.producto.findMany({
+      where: { codigo: { startsWith: prefijo, mode: 'insensitive' } },
+      select: { codigo: true },
+    });
+    return siguienteCodigo(prefijo, existentes.map((p) => p.codigo));
+  }
+
   async crear(dto: CreateProductoDto, personaId: number | null) {
-    const codigo = dto.codigo.trim();
-    if (!codigo) throw new BadRequestException('El código es obligatorio');
-
-    const existente = await this.prisma.producto.findUnique({ where: { codigo } });
-    if (existente) {
-      throw new BadRequestException(`Ya existe un producto con el código "${codigo}"`);
-    }
-
     const categoria = await this.prisma.categoriaInsumo.findUnique({
       where: { id: dto.categoria_id },
     });
     if (!categoria) throw new BadRequestException('La categoría indicada no existe');
 
-    const stockInicial = dto.stock_inicial ?? 0;
+    const stockInicial = dto.stock_inicial;
     if (!Number.isFinite(stockInicial) || stockInicial < 0) {
       throw new BadRequestException('El stock inicial no es válido');
     }
 
     // Alta + movimiento inicial en la misma transacción: o todo o nada.
-    return this.prisma.$transaction(async (tx) => {
+    return conCodigoUnico(() => this.prisma.$transaction(async (tx) => {
       const producto = await tx.producto.create({
         data: {
-          codigo,
+          codigo: await this.generarCodigo(tx, categoria.nombre),
           nombre: dto.nombre.trim(),
-          descripcion: dto.descripcion?.trim() || null,
-          unidad: dto.unidad ?? 'UNIDAD',
+          descripcion: dto.descripcion.trim(),
+          unidad: dto.unidad,
           categoria_id: dto.categoria_id,
           stock_actual: stockInicial,
-          stock_minimo: dto.stock_minimo ?? 0,
-          ubicacion: dto.ubicacion?.trim() || null,
+          stock_minimo: dto.stock_minimo,
+          ubicacion: dto.ubicacion.trim(),
           fecha_ultimo_mov: stockInicial > 0 ? new Date() : null,
         },
       });
@@ -144,23 +157,12 @@ export class InventarioService {
       }
 
       return producto;
-    });
+    }));
   }
 
   async actualizar(id: number, dto: UpdateProductoDto) {
     const producto = await this.prisma.producto.findUnique({ where: { id } });
     if (!producto) throw new NotFoundException('Producto no encontrado');
-
-    if (dto.codigo !== undefined) {
-      const codigo = dto.codigo.trim();
-      if (!codigo) throw new BadRequestException('El código no puede quedar vacío');
-      if (codigo !== producto.codigo) {
-        const duplicado = await this.prisma.producto.findUnique({ where: { codigo } });
-        if (duplicado) {
-          throw new BadRequestException(`Ya existe un producto con el código "${codigo}"`);
-        }
-      }
-    }
 
     if (dto.categoria_id !== undefined) {
       const categoria = await this.prisma.categoriaInsumo.findUnique({
@@ -170,7 +172,6 @@ export class InventarioService {
     }
 
     const data: Prisma.ProductoUncheckedUpdateInput = {};
-    if (dto.codigo !== undefined) data.codigo = dto.codigo.trim();
     if (dto.nombre !== undefined) {
       if (!dto.nombre.trim()) throw new BadRequestException('El nombre no puede quedar vacío');
       data.nombre = dto.nombre.trim();
@@ -270,14 +271,25 @@ export class InventarioService {
   }
 
   /**
-   * Registra un movimiento y actualiza el stock en la MISMA transacción.
+   * Registra una ENTRADA o un AJUSTE y actualiza el stock en la MISMA
+   * transacción. Las SALIDAS no se registran aquí: solo existen como resultado
+   * de un acta de entrega-recepción con sus tres firmas (ActasService), para
+   * que ningún bien salga de bodega sin respaldo.
    *
-   * Concurrency: las ENTRADAS usan `increment` atómico; las SALIDAS exigen
-   * `stock_actual >= cantidad` en el propio UPDATE (nunca queda negativo);
-   * los AJUSTES comparan el stock leído contra el actual (bloqueo
-   * optimista) y fallan con un mensaje claro si hubo movimiento concurrente.
+   * Concurrency: las ENTRADAS usan `increment` atómico; los AJUSTES comparan
+   * el stock leído contra el actual (bloqueo optimista) y fallan con un
+   * mensaje claro si hubo movimiento concurrente.
    */
-  async registrarMovimiento(dto: CreateMovimientoDto, personaId: number | null) {
+  async registrarMovimiento(
+    dto: CreateMovimientoDto,
+    personaId: number | null,
+    user?: { id: number; isGod?: boolean },
+  ) {
+    if (dto.tipo === 'SALIDA') {
+      throw new BadRequestException(
+        'Las salidas se registran con un acta de entrega-recepción firmada (Inventario → Actas de entrega).',
+      );
+    }
     const cantidad = Number(dto.cantidad);
     if (!Number.isFinite(cantidad) || cantidad < 0) {
       throw new BadRequestException('La cantidad no es válida');
@@ -286,6 +298,8 @@ export class InventarioService {
       throw new BadRequestException('La cantidad debe ser mayor a 0');
     }
 
+    const puedeBajarStock = await this.puedeAjustarABaja(user);
+
     return this.prisma.$transaction(async (tx) => {
       const producto = await tx.producto.findUnique({
         where: { id: dto.producto_id },
@@ -293,6 +307,13 @@ export class InventarioService {
       if (!producto) throw new NotFoundException('Producto no encontrado');
       if (!producto.activo) {
         throw new BadRequestException('No se pueden registrar movimientos de un producto inactivo');
+      }
+      // Un ajuste que reduce la existencia la saca sin acta ni firmas: queda
+      // reservado al nivel más alto del módulo.
+      if (dto.tipo === 'AJUSTE' && cantidad < Number(producto.stock_actual) && !puedeBajarStock) {
+        throw new ForbiddenException(
+          `Solo el nivel ${NIVEL_AJUSTE_A_BAJA} de Inventario puede registrar un ajuste que reduzca el stock.`,
+        );
       }
 
       let stockAnterior: number;
@@ -309,23 +330,6 @@ export class InventarioService {
         });
         stockPosterior = Number(actualizado?.stock_actual ?? 0);
         stockAnterior = stockPosterior - cantidad;
-      } else if (dto.tipo === 'SALIDA') {
-        const despues = await tx.producto.updateMany({
-          where: { id: producto.id, stock_actual: { gte: cantidad } },
-          data: { stock_actual: { decrement: cantidad }, fecha_ultimo_mov: new Date() },
-        });
-        if (despues.count === 0) {
-          const actual = Number(producto.stock_actual);
-          throw new BadRequestException(
-            `Stock insuficiente: hay ${actual} ${producto.unidad.toLowerCase()} disponibles`,
-          );
-        }
-        const actualizado = await tx.producto.findUnique({
-          where: { id: producto.id },
-          select: { stock_actual: true },
-        });
-        stockPosterior = Number(actualizado?.stock_actual ?? 0);
-        stockAnterior = stockPosterior + cantidad;
       } else {
         // AJUSTE: `cantidad` es el stock resultante del conteo físico.
         const ajuste = await tx.producto.updateMany({
@@ -362,6 +366,20 @@ export class InventarioService {
         },
       });
     });
+  }
+
+  /** ¿Tiene el usuario el nivel necesario para ajustar el stock a la baja? */
+  private async puedeAjustarABaja(user?: { id: number; isGod?: boolean }) {
+    if (!user) return false;
+    if (user.isGod === true) return true;
+    const asignaciones = await this.prisma.grupoAplicacion.count({
+      where: {
+        aplicacion: { nombre: 'Inventario' },
+        nivel: { gte: NIVEL_AJUSTE_A_BAJA },
+        grupo: { usuarios: { some: { id: user.id } } },
+      },
+    });
+    return asignaciones > 0;
   }
 
   // ---------------------------------------------------------------------------

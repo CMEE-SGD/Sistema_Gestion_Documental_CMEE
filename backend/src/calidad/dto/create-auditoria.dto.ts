@@ -1,11 +1,18 @@
-import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean, Matches, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { TipoAuditoria, EstadoAuditoria, MotivoAuditoriaAdicional } from '@prisma/client';
 
 export class CreateAuditoriaDto {
+  // Lo escribe quien registra la auditoría. También da nombre a la carpeta de
+  // sus archivos, por eso no admite barras ni caracteres de ruta.
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
-  codigo?: string;
+  @IsNotEmpty({ message: 'El código de la auditoría es obligatorio' })
+  @MaxLength(50, { message: 'El código no puede superar 50 caracteres' })
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/, {
+    message: 'El código solo puede tener letras, números, espacios, puntos, guiones y guion bajo',
+  })
+  codigo: string;
 
   @IsEnum(TipoAuditoria)
   @IsOptional()
