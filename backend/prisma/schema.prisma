@@ -1264,6 +1264,7 @@ enum EstadoNC {
 enum TipoRiesgo {
   RIESGO
   OPORTUNIDAD
+  RIESGO_ENSAYO_APTITUD
 }
 
 enum CondicionRiesgo {

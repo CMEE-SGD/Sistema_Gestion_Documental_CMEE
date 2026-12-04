@@ -534,7 +534,16 @@ export class CalidadController {
   @Get('riesgos/siguiente-codigo')
   @RequireAccess('Gestion de Calidad', 2)
   siguienteCodigoRiesgo(@Query('tipo') tipo: string) {
-    return this.calidadService.siguienteNumeroRiesgoEndpoint(tipo === 'OPORTUNIDAD' ? 'OPORTUNIDAD' : 'RIESGO');
+    return this.calidadService.siguienteNumeroRiesgoEndpoint(
+      tipo === 'OPORTUNIDAD' || tipo === 'RIESGO_ENSAYO_APTITUD' ? tipo : 'RIESGO',
+    );
+  }
+
+  // Antes de riesgos/:id para que no lo capture.
+  @Get('riesgos/laboratorios')
+  @RequireAccess('Gestion de Calidad', 2)
+  laboratoriosRiesgos() {
+    return this.calidadService.laboratoriosParaRiesgos();
   }
 
   @Get('riesgos/:id')

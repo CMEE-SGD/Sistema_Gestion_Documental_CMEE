@@ -6,7 +6,7 @@ import { Button } from '../../../shared/components/atoms/button';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { PROCESOS } from './procesos';
+import { LaboratorioProceso, PROCESOS, TIPO_RIESGO_ENSAYO_APTITUD } from './procesos';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
@@ -203,6 +203,26 @@ export const RiesgoFormPage = () => {
         setForm(prev => ({ ...prev, [name]: value }));
     };
 
+    // El proceso depende del tipo (procesos o laboratorios): al cambiar de uno
+    // a otro se borra, para no dejar guardado un valor de la otra lista.
+    const handleTipoChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const tipo = e.target.value;
+        setForm(prev => ({
+            ...prev,
+            tipo,
+            proceso: (tipo === TIPO_RIESGO_ENSAYO_APTITUD) === (prev.tipo === TIPO_RIESGO_ENSAYO_APTITUD) ? prev.proceso : '',
+        }));
+    };
+
+    const [laboratorios, setLaboratorios] = useState<LaboratorioProceso[]>([]);
+    useEffect(() => {
+        api.get('/calidad/riesgos/laboratorios').then(r => setLaboratorios(r.data)).catch(() => {});
+    }, []);
+    const esEnsayoAptitud = form.tipo === TIPO_RIESGO_ENSAYO_APTITUD;
+    const opcionesProceso = esEnsayoAptitud
+        ? laboratorios.map(l => ({ value: l.nombre, label: l.nombre }))
+        : PROCESOS;
+
     const makeRespHandlers = (setter: React.Dispatch<React.SetStateAction<ResponsableRow[]>>) => ({
         onChange: (idx: number, field: keyof ResponsableRow, value: string) =>
             setter(prev => prev.map((r, i) => i === idx ? { ...r, [field]: value } : r)),
@@ -293,16 +313,19 @@ export const RiesgoFormPage = () => {
                 <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-gray-700">Tipo <span className="text-red-500">*</span></label>
-                        <select name="tipo" value={form.tipo} onChange={handleChange} className={`${inputCls} bg-white`}>
+                        <select name="tipo" value={form.tipo} onChange={handleTipoChange} className={`${inputCls} bg-white`}>
                             <option value="RIESGO">Riesgo</option>
                             <option value="OPORTUNIDAD">Oportunidad</option>
+                            <option value="RIESGO_ENSAYO_APTITUD">Riesgos de ensayo de aptitud</option>
                         </select>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                        <label className="text-sm font-medium text-gray-700">Proceso (Cadena de Valor) <span className="text-red-500">*</span></label>
+                        <label className="text-sm font-medium text-gray-700">{esEnsayoAptitud ? 'Proceso (Laboratorio)' : 'Proceso (Cadena de Valor)'} <span className="text-red-500">*</span></label>
                         <select name="proceso" required value={form.proceso} onChange={handleChange} className={`${inputCls} bg-white`}>
-                            <option value="">Seleccione el proceso...</option>
-                            {PROCESOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                            <option value="">{esEnsayoAptitud ? 'Seleccione el laboratorio...' : 'Seleccione el proceso...'}</option>
+                            {opcionesProceso.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                            {/* Un valor guardado que ya no está en la lista (laboratorio renombrado) se conserva. */}
+                            {form.proceso && !opcionesProceso.some(p => p.value === form.proceso) && <option value={form.proceso}>{form.proceso}</option>}
                         </select>
                     </div>
                     <div className="flex flex-col gap-1.5 md:col-span-2">
