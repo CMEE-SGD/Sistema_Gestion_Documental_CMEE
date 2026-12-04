@@ -131,6 +131,30 @@ export class PersonasService {
     });
   }
 
+  /** Datos mínimos de las personas para los selectores de los módulos. */
+  findParaSelector(laboratorioId?: number) {
+    return this.prisma.persona.findMany({
+      where: laboratorioId
+        ? { puestos: { some: { activo: true, departamento: { laboratorio_id: laboratorioId } } } }
+        : undefined,
+      select: {
+        id: true,
+        grado: true,
+        nombre: true,
+        apellidos: true,
+        estado: true,
+        puestos: {
+          select: {
+            id: true,
+            activo: true,
+            puesto: { select: { id: true, codigo: true, nombre: true } },
+            departamento: { select: { id: true, nombre: true, laboratorio_id: true } },
+          },
+        },
+      },
+    });
+  }
+
   /**
    * Ejecuta la operación de negocio findOne.
    * @param id - Datos o identificador requerido (number)

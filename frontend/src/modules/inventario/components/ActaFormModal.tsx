@@ -15,6 +15,7 @@ import {
   labelCls,
 } from '../inventarioUtils';
 import { Acta, Firmante, opcionFirmante, puedeSerElegido } from '../actas';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 
 const MOTIVOS = ['CONSUMO_LABORATORIO', 'MERMA', 'DEVOLUCION', 'OTRO'];
 const MAX_RENGLONES = 15;
@@ -117,17 +118,18 @@ export default function ActaFormModal({
           {ROLES.map((rol) => (
             <div key={rol.campo}>
               <label className={labelCls} htmlFor={rol.campo}>{rol.titulo} *</label>
-              <select id={rol.campo} className={inputCls} value={form[rol.campo]} onChange={(e) => cambiar(rol.campo, e.target.value)} required>
-                <option value="">Seleccione…</option>
-                {personas
+              <SelectBuscable
+                id={rol.campo}
+                required
+                value={form[rol.campo]}
+                onChange={(v) => cambiar(rol.campo, v)}
+                options={personas
                   // Los tres firmantes deben ser personas distintas.
                   .filter((p) => !ROLES.some((o) => o.campo !== rol.campo && form[o.campo] === String(p.id)))
-                  .map((p) => (
-                    <option key={p.id} value={p.id} disabled={!puedeSerElegido(p)}>
-                      {opcionFirmante(p)}
-                    </option>
-                  ))}
-              </select>
+                  .map((p) => ({ value: String(p.id), label: opcionFirmante(p), disabled: !puedeSerElegido(p) }))}
+                placeholder="Escriba para buscar…"
+                className={inputCls}
+              />
             </div>
           ))}
         </div>

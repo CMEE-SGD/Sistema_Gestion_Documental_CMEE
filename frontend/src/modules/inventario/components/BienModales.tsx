@@ -9,6 +9,7 @@ import { useToast } from '../../../shared/components/molecules/Toast';
 import { btnPrimarioCls, btnSecundarioCls, inputCls, labelCls } from '../inventarioUtils';
 import { Firmante, opcionFirmante, puedeSerElegido } from '../actas';
 import { Bien, DICTAMEN_LABEL, Prestamo } from '../bienes';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 
 const CONSULTAS = ['inventario-bienes', 'inventario-bien', 'inventario-prestamos', 'inventario-prestamo', 'inventario-actas-firmantes'];
 
@@ -70,12 +71,15 @@ function SelectorPersona({ id, titulo, valor, personas, onChange }: {
   return (
     <div>
       <label className={labelCls} htmlFor={id}>{titulo} *</label>
-      <select id={id} className={inputCls} value={valor} onChange={(e) => onChange(e.target.value)} required>
-        <option value="">Seleccione…</option>
-        {personas.map((p) => (
-          <option key={p.id} value={p.id} disabled={!puedeSerElegido(p)}>{opcionFirmante(p)}</option>
-        ))}
-      </select>
+      <SelectBuscable
+        id={id}
+        required
+        value={valor}
+        onChange={onChange}
+        options={personas.map((p) => ({ value: String(p.id), label: opcionFirmante(p), disabled: !puedeSerElegido(p) }))}
+        placeholder="Escriba para buscar…"
+        className={inputCls}
+      />
     </div>
   );
 }

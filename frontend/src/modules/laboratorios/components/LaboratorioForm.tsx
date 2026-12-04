@@ -5,6 +5,7 @@ import api from '../../../core/api/axios';
 import { Button } from '../../../shared/components/atoms/button';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 
 interface LaboratorioFormProps {
     laboratorioId?: number | null; // Si viene ID, es edición. Si es null, es creación.
@@ -332,17 +333,7 @@ export const LaboratorioForm = ({ laboratorioId, onClose, onSuccess }: Laborator
 
             <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-gray-700">Responsable Técnico</label>
-                <select 
-                    name="responsable_id" value={formData.responsable_id} onChange={handleChange}
-                    className="border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                >
-                    <option value="">-- Sin asignar --</option>
-                    {personas.map(p => (
-                        <option key={p.id} value={p.id}>
-                            {p.nombre} {p.apellidos} {p.codigo ? `(${p.codigo})` : ''}
-                        </option>
-                    ))}
-                </select>
+                <SelectBuscable value={String(formData.responsable_id ?? '')} onChange={v => handleChange({ target: { name: 'responsable_id', value: v } } as any)} options={personas.map(p => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos} ${p.codigo ? `(${p.codigo})` : ''}`.trim() }))} textoVacio="-- Sin asignar --" placeholder="Escriba para buscar al responsable..." className="border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" />
             </div>
 
             <div className="flex flex-col gap-1.5 border border-gray-200 rounded-md p-3 bg-gray-50">
@@ -486,16 +477,7 @@ export const LaboratorioForm = ({ laboratorioId, onClose, onSuccess }: Laborator
                         </div>
                         <div className="flex flex-col gap-1">
                             <label className="text-xs text-gray-600">Encargado</label>
-                            <select
-                                value={nuevaSubArea.responsable_id}
-                                onChange={(e) => setNuevaSubArea(prev => ({ ...prev, responsable_id: e.target.value }))}
-                                className="border border-gray-300 rounded-md px-2 py-1.5 text-sm w-56 bg-white"
-                            >
-                                <option value="">-- Sin asignar --</option>
-                                {personas.map(p => (
-                                    <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                ))}
-                            </select>
+                            <SelectBuscable value={String(nuevaSubArea.responsable_id ?? '')} onChange={(v) => setNuevaSubArea(prev => ({ ...prev, responsable_id: v }))} options={personas.map(p => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos}` }))} textoVacio="-- Sin asignar --" placeholder="Buscar responsable..." className="border border-gray-300 rounded-md px-2 py-1.5 text-sm w-56 bg-white" />
                         </div>
                         <Button type="button" variant="outline" onClick={handleAgregarSubArea} disabled={guardandoSubArea}>
                             {guardandoSubArea ? 'Agregando...' : '+ Agregar sub-área'}

@@ -103,22 +103,6 @@ export class CalidadService {
 
   // ==================== AUDITORÍAS INTERNAS ====================
 
-  async generarCodigoAuditoria(): Promise<string> {
-    const auditorias = await this.prisma.auditoriaInterna.findMany({
-      select: { codigo: true },
-    });
-    const patron = /^\d{2} \d{6}$/;
-    let max = 0;
-    for (const a of auditorias) {
-      if (patron.test(a.codigo)) {
-        const n = parseInt(a.codigo.slice(3), 10);
-        if (!isNaN(n) && n > max) max = n;
-      }
-    }
-    const year = new Date().getFullYear() % 100;
-    return `${String(year).padStart(2, '0')} ${String(max + 1).padStart(6, '0')}`;
-  }
-
   /**
    * Valida la independencia del equipo auditor (ISO/IEC 17025:2017, 8.8.2):
    * - El responsable del área auditada no puede auditar su propia área.

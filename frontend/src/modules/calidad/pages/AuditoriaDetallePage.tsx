@@ -12,9 +12,9 @@ import { nombreMotivoAdicional } from './auditorias';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 const GRUPOS_EQUIPO = [
-    { label: null, secciones: ['EVALUADOR_LIDER', 'EVALUADOR_CALIDAD'] },
-    { label: 'Evaluadores Técnicos', secciones: ['EVALUADOR_TECNICO'] },
-    { label: 'Evaluadores en entrenamiento', secciones: ['EVALUADOR_ENTRENAMIENTO'] },
+    { label: null, secciones: ['AUDITOR_LIDER', 'AUDITOR_CALIDAD'] },
+    { label: 'Auditores Técnicos', secciones: ['AUDITOR_TECNICO'] },
+    { label: 'Auditor en entrenamiento', secciones: ['AUDITOR_ENTRENAMIENTO'] },
     { label: 'Observadores', secciones: ['OBSERVADOR'] },
 ];
 
@@ -338,7 +338,7 @@ export const AuditoriaDetallePage = () => {
                     )}
                     {auditoria.equipo_auditor && auditoria.equipo_auditor.length > 0 && (
                         <div>
-                            <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">{esExterna ? '3. EQUIPO EVALUADOR' : 'EQUIPO AUDITOR'}</div>
+                            <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">{esExterna ? '3. EQUIPO AUDITOR' : 'EQUIPO AUDITOR'}</div>
                             {esExterna ? (
                                 <div className="border border-t-0 border-gray-300 rounded-b overflow-x-auto">
                                     <table className="w-full text-sm">
@@ -423,7 +423,7 @@ export const AuditoriaDetallePage = () => {
                                             <th className="px-3 py-2 text-left font-semibold">Método de ensayo / medida</th>
                                             <th className="px-3 py-2 text-left font-semibold">Técnica / Magnitud</th>
                                             <th className="px-3 py-2 text-left font-semibold">Matriz / Instrumento de medida</th>
-                                            <th className="px-3 py-2 text-left font-semibold">Evaluador / Experto</th>
+                                            <th className="px-3 py-2 text-left font-semibold">Auditor / Experto</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -450,7 +450,7 @@ export const AuditoriaDetallePage = () => {
                                         <tr>
                                             <th className="px-3 py-2 text-left font-semibold">Fecha/Hora</th>
                                             <th className="px-3 py-2 text-left font-semibold">Función o actividad</th>
-                                            <th className="px-3 py-2 text-left font-semibold">Evaluador</th>
+                                            <th className="px-3 py-2 text-left font-semibold">Auditor</th>
                                             <th className="px-3 py-2 text-left font-semibold">Ref. normativa</th>
                                         </tr>
                                     </thead>
