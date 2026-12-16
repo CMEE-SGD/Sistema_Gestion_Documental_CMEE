@@ -1305,6 +1305,8 @@ model AuditoriaInterna {
   objeto                    String?                   @db.Text
   documentos_referencia     Json?
   responsable_auditoria     String?                   @db.Text
+  // Responsable que no es personal del sistema (sin responsable_id).
+  responsable_nombre        String?                   @db.VarChar(150)
   equipo_auditor            Json?
   cronograma                Json?
   testificaciones           Json?

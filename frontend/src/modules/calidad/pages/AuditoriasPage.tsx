@@ -198,7 +198,7 @@ export const AuditoriasPage = () => {
                                     </div>
                                 </td>
                                 <td className="px-4 py-3 text-gray-600 max-w-xs truncate">{a.alcance || a.nombre_oec || '-'}</td>
-                                <td className="px-4 py-3 text-gray-600">{a.responsable ? `${a.responsable.nombre} ${a.responsable.apellidos}` : (a.persona_contacto || '-')}</td>
+                                <td className="px-4 py-3 text-gray-600">{a.responsable ? `${a.responsable.nombre} ${a.responsable.apellidos}` : (a.responsable_nombre || a.persona_contacto || '-')}</td>
                                 <td className="px-4 py-3 text-gray-600">{new Date(a.fecha_inicio).toLocaleDateString()}</td>
                                 <td className="px-4 py-3">{estadoBadge(a.estado)}</td>
                                 <td className="px-4 py-3">
