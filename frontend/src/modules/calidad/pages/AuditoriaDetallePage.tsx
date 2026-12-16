@@ -208,8 +208,8 @@ export const AuditoriaDetallePage = () => {
                             <p className="text-gray-600 text-sm mb-3">{auditoria.alcance}</p>
                         )}
                         <div className="flex gap-6 text-sm text-gray-500">
-                            {auditoria.responsable ? (
-                                <span><strong>Responsable:</strong> {[auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}{auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}</span>
+                            {auditoria.responsable || auditoria.responsable_nombre ? (
+                                <span><strong>Responsable:</strong> {auditoria.responsable_nombre || [auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}{auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}</span>
                             ) : esExterna ? (
                                 <span><strong>Persona de contacto:</strong> {auditoria.persona_contacto || '-'}</span>
                             ) : null}
@@ -327,11 +327,11 @@ export const AuditoriaDetallePage = () => {
                             </div>
                         </div>
                     )}
-                    {!esExterna && (auditoria.responsable || auditoria.responsable_auditoria) && (
+                    {!esExterna && (auditoria.responsable || auditoria.responsable_nombre || auditoria.responsable_auditoria) && (
                         <div>
                             <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">RESPONSABLE DE AUDITORÍA</div>
                             <div className="border border-t-0 border-gray-300 rounded-b p-3 text-sm text-gray-700">
-                                {[auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}
+                                {auditoria.responsable_nombre || [auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}
                                 {auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}
                             </div>
                         </div>

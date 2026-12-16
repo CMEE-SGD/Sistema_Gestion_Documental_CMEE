@@ -164,7 +164,7 @@ export class CalidadService {
    * (transicionarEstadoAuditoria), que valida y deja historial.
    */
   async createAuditoria(data: any, personaId?: number | null) {
-    await this.validarIndependenciaAuditores(data.responsable_id, data.equipo_auditor);
+    await this.validarIndependenciaAuditores(data.responsable_id ?? undefined, data.equipo_auditor);
     validarAuditoriaAdicional(data);
     return this.prisma.$transaction(async (tx) => {
       const auditoria = await tx.auditoriaInterna.create({
@@ -183,6 +183,7 @@ export class CalidadService {
           objeto: data.objeto,
           documentos_referencia: data.documentos_referencia,
           responsable_auditoria: data.responsable_auditoria,
+          responsable_nombre: data.responsable_nombre || null,
           equipo_auditor: data.equipo_auditor,
           cronograma: data.cronograma,
           testificaciones: data.testificaciones,
@@ -270,6 +271,7 @@ export class CalidadService {
         fecha_inicio: true,
         fecha_fin: true,
         estado: true,
+        responsable_nombre: true,
         responsable: { select: { id: true, nombre: true, apellidos: true } },
       },
       orderBy: { fecha_inicio: 'desc' },
@@ -389,6 +391,7 @@ export class CalidadService {
         codigo: ultima.codigo,
         fecha: ultima.fecha,
         responsable: ultima.responsable,
+        responsable_nombre: ultima.responsable_nombre,
       },
       auditoriaProgramada: resumenProgramada,
       intervalos,
@@ -431,7 +434,8 @@ export class CalidadService {
   async updateAuditoria(id: number, data: UpdateAuditoriaDto) {
     const existente = await this.findOneAuditoria(id);
     await this.validarIndependenciaAuditores(
-      data.responsable_id ?? existente.responsable_id,
+      // null = se cambió a un responsable externo: no vale el anterior.
+      (data.responsable_id !== undefined ? data.responsable_id : existente.responsable_id) ?? undefined,
       data.equipo_auditor ?? (existente.equipo_auditor as any[]),
     );
     // Se descarta cualquier 'estado' que venga en el cuerpo de la petición.
@@ -455,6 +459,7 @@ export class CalidadService {
       where: { id },
       data: {
         ...resto,
+        responsable_nombre: resto.responsable_nombre === '' ? null : resto.responsable_nombre,
         // Al desmarcar "adicional" se limpian motivo y detalle, para no dejar
         // un motivo huérfano que contradiga la marca. La marca y el motivo
         // enviado ya vienen en `...resto`: aquí no se repiten porque un

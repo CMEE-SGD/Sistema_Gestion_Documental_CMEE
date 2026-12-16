@@ -32,8 +32,14 @@ export class CreateAuditoriaDto {
 
   @IsInt()
   @IsOptional()
-  @Transform(({ value }) => (value ? Number(value) : value))
-  responsable_id?: number;
+  // El formulario es multipart: '' significa "sin persona del sistema".
+  @Transform(({ value }) => (value === '' ? null : value ? Number(value) : value))
+  responsable_id?: number | null;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  responsable_nombre?: string;
 
   @IsEnum(EstadoAuditoria)
   @IsOptional()
