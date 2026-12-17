@@ -9,7 +9,7 @@ import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { ArchivoFila, MAX_ARCHIVOS_PLAN } from '../components/ArchivosPlanAccion';
+import { ListaArchivosPlan, ListaPendientes, archivosDePlan, MAX_ARCHIVOS, type ArchivoPlan } from '../components/ArchivosPlanAccion';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
@@ -38,11 +38,14 @@ const formats = [
     'table-better'
 ];
 
-// `file` es el archivo elegido y aún sin guardar.
+// `files` son los archivos elegidos y aún sin guardar.
 type FilaPlan = {
     correccion?: string; accion?: string; evidencia: string; fecha: string; observaciones: string; ob: string;
-    archivo?: string; archivo_nombre?: string; file?: File;
+    archivos?: ArchivoPlan[]; files?: File[];
 };
+
+const conArchivos = (filas: any[] = []): FilaPlan[] =>
+    filas.map(({ archivo, archivo_nombre, ...fila }) => ({ ...fila, archivos: archivosDePlan({ archivo, archivo_nombre, ...fila }) }));
 
 export const PlanAccionPage = () => {
     const { auditoriaId: rawAid, ncId: rawNcId } = useParams<{auditoriaId: string; ncId: string}>();
@@ -103,9 +106,9 @@ export const PlanAccionPage = () => {
                     setAnalisisCausa(pa.analisisCausa || '');
                     setObCausa(pa.obCausa || '');
                     setCausaRaiz(pa.causaRaiz || '');
-                    if (pa.correcciones && pa.correcciones.length > 0) setCorrecciones(pa.correcciones);
-                    if (pa.accionesCorrectivas && pa.accionesCorrectivas.length > 0) setAccionesCorrectivas(pa.accionesCorrectivas);
-                    setGuardado(JSON.stringify({ correcciones: pa.correcciones, acciones: pa.accionesCorrectivas }));
+                    if (pa.correcciones && pa.correcciones.length > 0) setCorrecciones(conArchivos(pa.correcciones));
+                    if (pa.accionesCorrectivas && pa.accionesCorrectivas.length > 0) setAccionesCorrectivas(conArchivos(pa.accionesCorrectivas));
+                    setGuardado(JSON.stringify({ correcciones: conArchivos(pa.correcciones), acciones: conArchivos(pa.accionesCorrectivas) }));
                 }
                 if (nc.verificacion_eficacia) {
                     setVerificacion(nc.verificacion_eficacia);
@@ -135,16 +138,16 @@ export const PlanAccionPage = () => {
         const copy = [...accionesCorrectivas]; (copy[i] as any)[field] = value; setAccionesCorrectivas(copy);
     };
 
-    const totalArchivos = [...correcciones, ...accionesCorrectivas].filter(f => f.file || f.archivo).length;
+    const cambiarFila = (tabla: 'correcciones' | 'acciones', i: number, cambios: Partial<FilaPlan>) =>
+        (tabla === 'correcciones' ? setCorrecciones : setAccionesCorrectivas)(filas => filas.map((f, idx) => idx === i ? { ...f, ...cambios } : f));
 
-    const elegirArchivo = async (tabla: 'correcciones' | 'acciones', i: number, file: File | undefined) => {
-        const filas = tabla === 'correcciones' ? correcciones : accionesCorrectivas;
-        if (file && !filas[i].file && !filas[i].archivo && totalArchivos >= MAX_ARCHIVOS_PLAN) {
-            await alert({ message: `El plan de acción admite hasta ${MAX_ARCHIVOS_PLAN} archivos.` });
+    const agregarArchivos = async (tabla: 'correcciones' | 'acciones', i: number, fila: FilaPlan, lista: FileList | null) => {
+        const elegidos = Array.from(lista || []);
+        if ((fila.archivos?.length || 0) + (fila.files?.length || 0) + elegidos.length > MAX_ARCHIVOS) {
+            await alert({ message: `Cada corrección o acción correctiva admite hasta ${MAX_ARCHIVOS} archivos.` });
             return;
         }
-        const copia = filas.map((f, idx) => idx === i ? { ...f, file, archivo: undefined, archivo_nombre: undefined } : f);
-        (tabla === 'correcciones' ? setCorrecciones : setAccionesCorrectivas)(copia);
+        cambiarFila(tabla, i, { files: [...(fila.files || []), ...elegidos] });
     };
 
     const cancelarEdicion = () => {
@@ -156,24 +159,24 @@ export const PlanAccionPage = () => {
         setEditing(false);
     };
 
-    const celdaArchivo = (tabla: 'correcciones' | 'acciones', i: number, fila: FilaPlan) => (
-        <div className="col-span-2 p-2 border-l border-gray-200 text-xs flex flex-col items-start gap-1">
-            {fila.file
-                ? <span className="break-all text-gray-600">{fila.file.name} <span className="text-gray-400">(sin guardar)</span></span>
-                : <ArchivoFila fila={fila} />}
-            {!readOnly && (
-                <div className="flex items-center gap-2">
+    const celdaArchivo = (tabla: 'correcciones' | 'acciones', i: number, fila: FilaPlan) => {
+        const guardados = fila.archivos || [];
+        const pendientes = fila.files || [];
+        const total = guardados.length + pendientes.length;
+        return (
+            <div className="col-span-2 p-2 border-l border-gray-200 text-xs flex flex-col items-start gap-1">
+                <ListaArchivosPlan archivos={guardados} onQuitar={readOnly ? undefined : n => cambiarFila(tabla, i, { archivos: guardados.filter((_, idx) => idx !== n) })} />
+                <ListaPendientes archivos={pendientes} onQuitar={n => cambiarFila(tabla, i, { files: pendientes.filter((_, idx) => idx !== n) })} />
+                {readOnly && total === 0 && <span className="text-gray-400">-</span>}
+                {!readOnly && total < MAX_ARCHIVOS && (
                     <label className="cursor-pointer px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium">
-                        {fila.file || fila.archivo ? 'Cambiar' : 'Adjuntar'}
-                        <input type="file" accept=".xlsx,.xls,.pdf,.doc,.docx" className="hidden" onChange={e => { elegirArchivo(tabla, i, e.target.files?.[0]); e.target.value = ''; }} />
+                        Adjuntar ({total}/{MAX_ARCHIVOS})
+                        <input type="file" multiple accept=".xlsx,.xls,.pdf,.doc,.docx" className="hidden" onChange={e => { agregarArchivos(tabla, i, fila, e.target.files); e.target.value = ''; }} />
                     </label>
-                    {(fila.file || fila.archivo) && (
-                        <button type="button" onClick={() => elegirArchivo(tabla, i, undefined)} title="Quitar archivo" className="text-red-500 hover:text-red-700"><Trash2 className="w-3.5 h-3.5" /></button>
-                    )}
-                </div>
-            )}
-        </div>
-    );
+                )}
+            </div>
+        );
+    };
 
     const handleSave = async () => {
         setLoading(true);
@@ -185,10 +188,10 @@ export const PlanAccionPage = () => {
                 return;
             }
             const fd = new FormData();
-            // Cada archivo nuevo viaja aparte y su fila indica cuál le toca.
+            // Los archivos nuevos viajan aparte y cada fila indica cuáles le tocan.
             const nuevos: File[] = [];
-            const preparar = (filas: FilaPlan[]) => filas.map(({ file, ...fila }) =>
-                file ? { ...fila, archivo_indice: nuevos.push(file) - 1 } : fila);
+            const preparar = (filas: FilaPlan[]) => filas.map(({ files, ...fila }) =>
+                files?.length ? { ...fila, archivo_indices: files.map(f => nuevos.push(f) - 1) } : fila);
             fd.append('plan_accion', JSON.stringify({ analisisExtension, obExtension, analisisCausa, obCausa, causaRaiz, correcciones: preparar(correcciones), accionesCorrectivas: preparar(accionesCorrectivas) }));
             nuevos.forEach(f => fd.append('plan_accion_archivo', f));
             const motivo = await pedirMotivo({ title: 'Guardar plan de acción', message: 'Va a guardar el plan de acción de esta no conformidad.', confirmLabel: 'Guardar' });

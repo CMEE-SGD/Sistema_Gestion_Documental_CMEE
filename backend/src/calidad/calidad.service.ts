@@ -97,9 +97,11 @@ function validarAuditoriaAdicional(data: { tipo?: any; adicional?: boolean | nul
     }
   }
 
-/** Ordena las no conformidades por su número, de menor a mayor. */
-const porNumeroNc = <T extends { codigo: string }>(ncs: T[]) =>
-  [...ncs].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
+/** Primero las NC y después los comentarios, cada grupo de menor a mayor. */
+const porNumeroNc = <T extends { codigo: string; categoria: string }>(ncs: T[]) =>
+  [...ncs].sort((a, b) =>
+    Number(a.categoria === 'COM') - Number(b.categoria === 'COM') ||
+    a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
 
 @Injectable()
 export class CalidadService {
@@ -192,7 +194,7 @@ export class CalidadService {
           cronograma: data.cronograma,
           testificaciones: data.testificaciones,
           observaciones: data.observaciones,
-          archivo_planificacion: data.archivo_planificacion,
+          archivos_planificacion: data.archivos_planificacion,
           nombre_oec: data.nombre_oec,
           expediente_nro: data.expediente_nro,
           tipo_oec: data.tipo_oec,

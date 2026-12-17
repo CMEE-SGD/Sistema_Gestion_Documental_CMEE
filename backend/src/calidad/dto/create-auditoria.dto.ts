@@ -164,4 +164,9 @@ export class CreateAuditoriaDto {
   @IsString()
   @IsOptional()
   archivo_planificacion?: string;
+
+  // JSON con las rutas de planificación que se mantienen al editar.
+  @IsString()
+  @IsOptional()
+  archivos_conservados?: string;
 }

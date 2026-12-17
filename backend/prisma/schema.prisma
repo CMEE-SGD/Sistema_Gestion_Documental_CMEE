@@ -1311,7 +1311,9 @@ model AuditoriaInterna {
   cronograma                Json?
   testificaciones           Json?
   observaciones             String?                   @db.Text
+  // Un solo archivo: solo auditorías antiguas. Ahora se usa la lista.
   archivo_planificacion     String?                   @db.VarChar(500)
+  archivos_planificacion    Json?
   nombre_oec                String?                   @db.Text
   expediente_nro            String?                   @db.VarChar(100)
   tipo_oec                  String?                   @db.VarChar(100)

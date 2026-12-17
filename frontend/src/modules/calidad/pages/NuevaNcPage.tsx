@@ -18,6 +18,8 @@ export const NuevaNcPage = () => {
     const [loadingData, setLoadingData] = useState(!!ncId);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [archivoActual, setArchivoActual] = useState<string | null>(null);
+    const [quitarActual, setQuitarActual] = useState(false);
+    const inputArchivo = useRef<HTMLInputElement>(null);
     const hallazgoRef = useRef<HTMLTextAreaElement>(null);
     const evidenciaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -84,6 +86,7 @@ export const NuevaNcPage = () => {
             (Object.keys(formData) as (keyof typeof formData)[]).forEach(key => fd.append(key, String(formData[key])));
             if (auditoriaId) fd.append('auditoria_id', String(auditoriaId));
             if (archivo) fd.append('archivo', archivo);
+            else if (quitarActual) fd.append('archivo', '');
             if (ncId) {
                 // Solo al EDITAR una no conformidad existente; si cancela, el
                 // `finally` vuelve a habilitar el formulario.
@@ -151,11 +154,22 @@ export const NuevaNcPage = () => {
 
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-semibold text-gray-700">Adjuntar archivo</label>
-                    <input type="file" onChange={e => setArchivo(e.target.files?.[0] || null)} className="text-xs text-gray-600 file:mr-2 file:py-1.5 file:px-4 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+                    <input ref={inputArchivo} type="file" onChange={e => setArchivo(e.target.files?.[0] || null)} className="text-xs text-gray-600 file:mr-2 file:py-1.5 file:px-4 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
                     {archivo ? (
-                        <p className="text-xs text-gray-500">Seleccionado: {archivo.name}</p>
-                    ) : archivoActual ? (
-                        <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                        <div className="flex items-center gap-3">
+                            <p className="text-xs text-gray-500">Seleccionado: {archivo.name}</p>
+                            <button type="button" onClick={() => { setArchivo(null); if (inputArchivo.current) inputArchivo.current.value = ''; }} className="text-xs text-red-600 hover:text-red-800">Eliminar archivo</button>
+                        </div>
+                    ) : archivoActual && !quitarActual ? (
+                        <div className="flex items-center gap-3">
+                            <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                            <button type="button" onClick={() => setQuitarActual(true)} className="text-xs text-red-600 hover:text-red-800">Eliminar archivo</button>
+                        </div>
+                    ) : quitarActual ? (
+                        <div className="flex items-center gap-3">
+                            <p className="text-xs text-amber-700">El archivo se eliminará al guardar.</p>
+                            <button type="button" onClick={() => setQuitarActual(false)} className="text-xs text-blue-600 hover:text-blue-800">Deshacer</button>
+                        </div>
                     ) : null}
                 </div>
 
