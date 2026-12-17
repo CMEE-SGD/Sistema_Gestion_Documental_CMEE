@@ -49,7 +49,8 @@ export class CalidadController {
   private guardarArchivo(file: Express.Multer.File, codigoAuditoria: string, subcarpeta: string): string {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
     const filename = `${name}_${Date.now()}_${Math.round(Math.random() * 1e6)}${ext}`;
     const p = join('.', 'uploads', 'calidad', codigoAuditoria, subcarpeta);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
@@ -102,7 +103,8 @@ export class CalidadController {
   private guardarArchivoGeneral(file: Express.Multer.File): string {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
     // Sufijo aleatorio: varios documentos con el mismo nombre no se pisan.
     const filename = `${name}_${Date.now()}_${Math.round(Math.random() * 1e6)}${ext}`;
     const now = new Date();
@@ -641,7 +643,8 @@ export class CalidadController {
     const riesgo = await this.prisma.riesgoOportunidad.findUnique({ where: { id }, select: { codigo: true } });
     if (!riesgo) throw new NotFoundException('Riesgo/Oportunidad no encontrado');
     const original = decodificarNombreArchivo(file.originalname);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
     const filename = `${name}_${Date.now()}${ext}`;
     const p = join('.', 'uploads', 'calidad', 'riesgos', riesgo.codigo);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
