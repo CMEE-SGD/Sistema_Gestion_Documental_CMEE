@@ -1388,7 +1388,8 @@ model NoConformidad {
 
   historial NoConformidadHistorial[]
 
-  @@unique([auditoria_id, codigo], name: "uq_no_conformidad_auditoria_codigo")
+  // El número lo escribe el usuario; que no se repita entre las NC activas lo
+  // valida el servicio (una eliminada libera su número).
   @@index([auditoria_id])
   @@map("no_conformidad")
 }
