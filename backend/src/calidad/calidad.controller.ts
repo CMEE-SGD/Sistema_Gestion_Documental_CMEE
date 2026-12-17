@@ -29,7 +29,10 @@ import { decodificarNombreArchivo } from '../common/helpers/encoding';
 const MAX_ARCHIVOS_TNC = 10;
 const MAX_BYTES_ARCHIVO_TNC = 25 * 1024 * 1024;
 
-const MAX_ARCHIVOS_PLAN = 15;
+// Máximo por corrección, acción correctiva o planificación de auditoría.
+const MAX_ARCHIVOS = 10;
+// Tope de una sola petición: el plan reparte sus archivos entre varias filas.
+const MAX_SUBIDA_PLAN = 200;
 
 @Controller('calidad')
 @UseGuards(JwtAuthGuard, AccessGuard)
@@ -46,8 +49,9 @@ export class CalidadController {
   private guardarArchivo(file: Express.Multer.File, codigoAuditoria: string, subcarpeta: string): string {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
-    const filename = `${name}_${Date.now()}${ext}`;
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
+    const filename = `${name}_${Date.now()}_${Math.round(Math.random() * 1e6)}${ext}`;
     const p = join('.', 'uploads', 'calidad', codigoAuditoria, subcarpeta);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
     fs.writeFileSync(join(p, filename), file.buffer);
@@ -99,7 +103,8 @@ export class CalidadController {
   private guardarArchivoGeneral(file: Express.Multer.File): string {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
     // Sufijo aleatorio: varios documentos con el mismo nombre no se pisan.
     const filename = `${name}_${Date.now()}_${Math.round(Math.random() * 1e6)}${ext}`;
     const now = new Date();
@@ -120,18 +125,23 @@ export class CalidadController {
   private asignarArchivosPlan(plan: any, anterior: any, nuevos: Express.Multer.File[]) {
     const tablas = ['correcciones', 'accionesCorrectivas'] as const;
     const filasDe = (p: any, tabla: string): any[] => (Array.isArray(p?.[tabla]) ? p[tabla] : []);
+    // Las filas antiguas guardaban un solo archivo.
+    const archivosDe = (f: any): any[] =>
+      Array.isArray(f?.archivos) ? f.archivos : f?.archivo ? [{ archivo: f.archivo, archivo_nombre: f.archivo_nombre }] : [];
     const conocidos = new Map<string, string>(
-      tablas.flatMap((t) => filasDe(anterior, t)).filter((f) => f?.archivo).map((f) => [f.archivo, f.archivo_nombre]),
+      tablas.flatMap((t) => filasDe(anterior, t)).flatMap(archivosDe).map((a) => [a.archivo, a.archivo_nombre]),
     );
     // Documentos sueltos de planes anteriores al adjunto por fila: se conservan.
     const sueltos: any[] = Array.isArray(anterior.archivos)
       ? anterior.archivos
       : anterior.archivo ? [{ archivo: anterior.archivo, archivo_nombre: anterior.archivo_nombre }] : [];
 
-    const tieneNuevo = (f: any) => Number.isInteger(f?.archivo_indice) && !!nuevos[f.archivo_indice];
-    const total = tablas.flatMap((t) => filasDe(plan, t)).filter((f) => tieneNuevo(f) || conocidos.has(f?.archivo)).length;
-    if (total > MAX_ARCHIVOS_PLAN) {
-      throw new BadRequestException(`El plan de acción admite hasta ${MAX_ARCHIVOS_PLAN} archivos`);
+    const conservadosDe = (f: any) => archivosDe(f).filter((a) => conocidos.has(a?.archivo));
+    const nuevosDe = (f: any): Express.Multer.File[] =>
+      Array.isArray(f?.archivo_indices) ? f.archivo_indices.map((i: any) => nuevos[i]).filter(Boolean) : [];
+    // Se valida todo antes de escribir nada en disco.
+    if (tablas.flatMap((t) => filasDe(plan, t)).some((f) => conservadosDe(f).length + nuevosDe(f).length > MAX_ARCHIVOS)) {
+      throw new BadRequestException(`Cada corrección o acción correctiva admite hasta ${MAX_ARCHIVOS} archivos`);
     }
 
     const { archivo: _archivo, archivo_nombre: _nombre, archivos: _archivos, ...resto } = plan;
@@ -140,29 +150,38 @@ export class CalidadController {
     for (const tabla of tablas) {
       if (!Array.isArray(plan[tabla])) continue;
       resultado[tabla] = plan[tabla].map((fila: any) => {
-        const { archivo, archivo_nombre: _n, archivo_indice: _i, ...datos } = fila ?? {};
-        if (tieneNuevo(fila)) {
-          const file = nuevos[fila.archivo_indice];
-          return { ...datos, archivo: this.guardarArchivoGeneral(file), archivo_nombre: decodificarNombreArchivo(file.originalname) };
-        }
-        return conocidos.has(archivo) ? { ...datos, archivo, archivo_nombre: conocidos.get(archivo) } : datos;
+        const { archivo: _a, archivo_nombre: _n, archivos: _l, archivo_indices: _i, ...datos } = fila ?? {};
+        const archivos = [
+          ...conservadosDe(fila).map((a) => ({ archivo: a.archivo, archivo_nombre: conocidos.get(a.archivo) })),
+          ...nuevosDe(fila).map((file) => ({ archivo: this.guardarArchivoGeneral(file), archivo_nombre: decodificarNombreArchivo(file.originalname) })),
+        ];
+        return { ...datos, archivos };
       });
     }
     return resultado;
+  }
+
+  private guardarPlanificacion(file: Express.Multer.File, codigoAuditoria: string) {
+    return {
+      archivo: this.guardarArchivo(file, codigoAuditoria, 'planificaciones'),
+      archivo_nombre: decodificarNombreArchivo(file.originalname),
+    };
   }
 
   // ==================== AUDITORÍAS ====================
 
   @Post('auditorias')
   @RequireAccess('Gestion de Calidad', 5)
-  @UseInterceptors(FileInterceptor('archivo_planificacion', { storage: memoryStorage() }))
+  @UseInterceptors(FilesInterceptor('archivo_planificacion', MAX_ARCHIVOS, { storage: memoryStorage() }))
   async createAuditoria(
     @Body() dto: CreateAuditoriaDto,
-    @UploadedFile() file?: Express.Multer.File,
+    @UploadedFiles() files?: Express.Multer.File[],
     @Request() req?: any,
   ) {
     const data: any = this.parsearJson(dto);
-    if (file) data.archivo_planificacion = this.guardarArchivo(file, data.codigo, 'planificaciones');
+    delete data.archivo_planificacion;
+    delete data.archivos_conservados;
+    if (files?.length) data.archivos_planificacion = files.map((f) => this.guardarPlanificacion(f, data.codigo));
     try {
       return await this.calidadService.createAuditoria(data, req?.user?.persona_id ?? null);
     } catch (error: any) {
@@ -220,14 +239,31 @@ export class CalidadController {
 
   @Patch('auditorias/:id')
   @RequireAccess('Gestion de Calidad', 4)
-  @UseInterceptors(FileInterceptor('archivo_planificacion', { storage: memoryStorage() }))
-  async updateAuditoria(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAuditoriaDto, @UploadedFile() file?: Express.Multer.File) {
+  @UseInterceptors(FilesInterceptor('archivo_planificacion', MAX_ARCHIVOS, { storage: memoryStorage() }))
+  async updateAuditoria(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAuditoriaDto, @UploadedFiles() files?: Express.Multer.File[]) {
     const data: any = this.parsearJson(dto);
-    if (file) {
-      const auditoria = await this.prisma.auditoriaInterna.findUnique({ where: { id }, select: { codigo: true } });
-      const codigo = data.codigo || auditoria?.codigo || 'SIN_CODIGO';
-      data.archivo_planificacion = this.guardarArchivo(file, codigo, 'planificaciones');
+    delete data.archivo_planificacion;
+    if (files?.length || data.archivos_conservados !== undefined) {
+      const auditoria = await this.prisma.auditoriaInterna.findUnique({
+        where: { id },
+        select: { codigo: true, archivo_planificacion: true, archivos_planificacion: true },
+      });
+      if (!auditoria) throw new NotFoundException('La auditoría no existe');
+      const unico = auditoria.archivo_planificacion;
+      const previos: any[] = Array.isArray(auditoria.archivos_planificacion)
+        ? auditoria.archivos_planificacion
+        : unico ? [{ archivo: unico, archivo_nombre: unico.split('/').pop() }] : [];
+      let conservar: any;
+      try { conservar = JSON.parse(data.archivos_conservados); } catch { conservar = undefined; }
+      const conservados = Array.isArray(conservar) ? previos.filter((p) => conservar.includes(p.archivo)) : previos;
+      if (conservados.length + (files?.length ?? 0) > MAX_ARCHIVOS) {
+        throw new BadRequestException(`La planificación admite hasta ${MAX_ARCHIVOS} archivos`);
+      }
+      const codigo = data.codigo || auditoria.codigo || 'SIN_CODIGO';
+      data.archivos_planificacion = [...conservados, ...(files ?? []).map((f) => this.guardarPlanificacion(f, codigo))];
+      data.archivo_planificacion = null;
     }
+    delete data.archivos_conservados;
     try {
       return await this.calidadService.updateAuditoria(id, data);
     } catch (error: any) {
@@ -252,6 +288,8 @@ export class CalidadController {
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage() }))
   async createNc(@Body() dto: CreateNcDto, @UploadedFile() file?: Express.Multer.File, @Request() req?: any) {
     const data: any = { ...dto };
+    // La ruta solo la pone el servidor.
+    delete data.archivo;
     if (file) data.archivo = this.guardarArchivoNc(file, data.codigo);
     try {
       return await this.calidadService.createNc(data, req?.user?.persona_id ?? null);
@@ -286,7 +324,7 @@ export class CalidadController {
   @RequireAccess('Gestion de Calidad', 4)
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'archivo', maxCount: 1 },
-    { name: 'plan_accion_archivo', maxCount: MAX_ARCHIVOS_PLAN },
+    { name: 'plan_accion_archivo', maxCount: MAX_SUBIDA_PLAN },
   ], { storage: memoryStorage() }))
   async updateNc(
     @Param('id', ParseIntPipe) id: number,
@@ -295,6 +333,8 @@ export class CalidadController {
   ) {
     const data: any = { ...dto };
     const nuevos = files?.plan_accion_archivo ?? [];
+    // Del cliente solo se acepta '' para eliminar el archivo de la NC.
+    data.archivo = data.archivo === '' ? null : undefined;
     if (files?.archivo?.[0] || nuevos.length > 0 || data.plan_accion !== undefined) {
       const nc = await this.prisma.noConformidad.findUnique({
         where: { id },
@@ -603,7 +643,8 @@ export class CalidadController {
     const riesgo = await this.prisma.riesgoOportunidad.findUnique({ where: { id }, select: { codigo: true } });
     if (!riesgo) throw new NotFoundException('Riesgo/Oportunidad no encontrado');
     const original = decodificarNombreArchivo(file.originalname);
-    const name = original.replace(ext, '').replace(/\s+/g, '_');
+    // Sin espacios ni # ? %, que romperían el enlace de descarga.
+    const name = original.replace(ext, '').replace(/[\s#?%]+/g, '_');
     const filename = `${name}_${Date.now()}${ext}`;
     const p = join('.', 'uploads', 'calidad', 'riesgos', riesgo.codigo);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });

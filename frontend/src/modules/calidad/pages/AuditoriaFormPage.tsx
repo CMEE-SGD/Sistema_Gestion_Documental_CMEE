@@ -5,11 +5,11 @@ import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { decodeId } from '../../../shared/utils/ids';
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 import { MOTIVOS_AUDITORIA_ADICIONAL } from './auditorias';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
+import { ListaArchivosPlan, ListaPendientes, archivosDeAuditoria, MAX_ARCHIVOS, type ArchivoPlan } from '../components/ArchivosPlanAccion';
 const AutoGrowTextarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => {
     const ref = useRef<HTMLTextAreaElement>(null);
     const autoGrow = () => {
@@ -159,8 +159,9 @@ export const AuditoriaFormPage = () => {
     const [loading, setLoading] = useState(false);
     const [personas, setPersonas] = useState<any[]>([]);
     const [laboratorios, setLaboratorios] = useState<any[]>([]);
-    const [archivo, setArchivo] = useState<File | null>(null);
-    const [archivoActual, setArchivoActual] = useState<string | null>(null);
+    // Planificación: archivos ya guardados que se conservan y los nuevos.
+    const [archivosActuales, setArchivosActuales] = useState<ArchivoPlan[]>([]);
+    const [archivosNuevos, setArchivosNuevos] = useState<File[]>([]);
 
     const [formData, setFormData] = useState({
         codigo: '',
@@ -269,7 +270,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                     setEquipoEvaluador(normalizarEquipoEvaluador(parseJson(a.equipo_auditor, [])));
                     setCronograma(normalizarCronograma(parseJson(a.cronograma, [])));
                     setTestificaciones(renumerarTestificaciones(parseJson(a.testificaciones, [])));
-                    setArchivoActual(a.archivo_planificacion || null);
+                    setArchivosActuales(archivosDeAuditoria(a));
                     const tipos = Array.isArray(a.tipo_evaluacion) ? a.tipo_evaluacion : [];
                     const tieneVigilancia = tipos.some((t: any) => String(t).startsWith('Vigilancia N°'));
                     setTiposSeleccion([
@@ -356,6 +357,16 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
         })
         .filter(Boolean) as string[];
 
+    const totalArchivos = archivosActuales.length + archivosNuevos.length;
+    const agregarArchivos = async (lista: FileList | null) => {
+        const elegidos = Array.from(lista || []);
+        if (totalArchivos + elegidos.length > MAX_ARCHIVOS) {
+            await alert({ message: `La planificación admite hasta ${MAX_ARCHIVOS} archivos.` });
+            return;
+        }
+        setArchivosNuevos([...archivosNuevos, ...elegidos]);
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (formData.adicional && !formData.motivo_adicional) {
@@ -418,7 +429,8 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                 if (formData.adicional && formData.motivo_adicional) fd.append('motivo_adicional', formData.motivo_adicional);
                 if (formData.adicional && formData.detalle_adicional) fd.append('detalle_adicional', formData.detalle_adicional);
             }
-            if (archivo) fd.append('archivo_planificacion', archivo);
+            if (id) fd.append('archivos_conservados', JSON.stringify(archivosActuales.map(a => a.archivo)));
+            archivosNuevos.forEach(f => fd.append('archivo_planificacion', f));
 
             const config = { headers: { 'Content-Type': 'multipart/form-data' } };
             if (id) {
@@ -1099,17 +1111,15 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                 <div>
                     <div className={seccionCls}>PLANIFICACIÓN</div>
                     <div className="border border-t-0 border-gray-300 rounded-b p-4">
-                        <div className="flex items-center gap-3">
-                            <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
-                                <Upload className="w-4 h-4" />
-                                {archivo ? archivo.name : 'Seleccionar archivo'}
-                                <input type="file" accept=".pdf,.doc,.docx,.xlsx,.xls" className="hidden" onChange={e => setArchivo(e.target.files?.[0] || null)} />
-                            </label>
-                            {archivo && (
-                                <button type="button" onClick={() => setArchivo(null)} className="text-xs text-red-600 hover:text-red-800">Quitar</button>
-                            )}
-                            {!archivo && archivoActual && (
-                                <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                        <div className="flex flex-col items-start gap-2 text-sm">
+                            <ListaArchivosPlan archivos={archivosActuales} onQuitar={n => setArchivosActuales(archivosActuales.filter((_, i) => i !== n))} />
+                            <ListaPendientes archivos={archivosNuevos} onQuitar={n => setArchivosNuevos(archivosNuevos.filter((_, i) => i !== n))} />
+                            {totalArchivos < MAX_ARCHIVOS && (
+                                <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
+                                    <Upload className="w-4 h-4" />
+                                    Seleccionar archivos ({totalArchivos}/{MAX_ARCHIVOS})
+                                    <input type="file" multiple accept=".pdf,.doc,.docx,.xlsx,.xls" className="hidden" onChange={e => { agregarArchivos(e.target.files); e.target.value = ''; }} />
+                                </label>
                             )}
                         </div>
                     </div>

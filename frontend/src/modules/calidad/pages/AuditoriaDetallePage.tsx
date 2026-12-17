@@ -1,4 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
+import { ListaArchivosPlan, archivosDeAuditoria } from '../components/ArchivosPlanAccion';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Edit3, Eye, CircleCheck, CircleX, History, Lock, PlayCircle, RotateCcw, Undo2 } from 'lucide-react';
 import api from '../../../core/api/axios';
@@ -7,7 +8,6 @@ import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { tienePermiso } from '../../../shared/utils/auth';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 import { nombreMotivoAdicional } from './auditorias';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
@@ -220,9 +220,10 @@ export const AuditoriaDetallePage = () => {
                         {auditoria.observaciones && (
                             <p className="text-sm text-gray-500 mt-3"><strong>Observaciones:</strong> {auditoria.observaciones}</p>
                         )}
-                        {auditoria.archivo_planificacion && (
-                            <div className="mt-3">
-                                <a href={buildFileUrl(auditoria.archivo_planificacion) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">Ver/descargar planificación</a>
+                        {archivosDeAuditoria(auditoria).length > 0 && (
+                            <div className="mt-3 text-sm text-gray-500">
+                                <strong>Planificación:</strong>
+                                <ListaArchivosPlan archivos={archivosDeAuditoria(auditoria)} />
                             </div>
                         )}
                     </div>
@@ -491,7 +492,7 @@ export const AuditoriaDetallePage = () => {
             {/* No Conformidades */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
-                    <h2 className="font-bold text-gray-800">No Conformidades Detectadas ({ncs.length})</h2>
+                    <h2 className="font-bold text-gray-800">NC/COM Detectadas ({ncs.length})</h2>
                     {puedeCrearNC && (
                         <Button variant="default" onClick={() => navigate(`/calidad/auditorias/${encodeId(id)}/nc/nueva`)}>
                             <Plus className="w-4 h-4 mr-1" /> Nueva NC
