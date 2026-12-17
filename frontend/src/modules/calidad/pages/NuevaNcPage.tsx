@@ -18,8 +18,6 @@ export const NuevaNcPage = () => {
     const [loadingData, setLoadingData] = useState(!!ncId);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [archivoActual, setArchivoActual] = useState<string | null>(null);
-    const [codigoActual, setCodigoActual] = useState<string | null>(null);
-    const [siguienteNumero, setSiguienteNumero] = useState<number | null>(null);
     const hallazgoRef = useRef<HTMLTextAreaElement>(null);
     const evidenciaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -29,6 +27,7 @@ export const NuevaNcPage = () => {
     };
 
     const [formData, setFormData] = useState({
+        codigo: '',
         categoria: 'NC',
         requisito: '',
         hallazgo: '',
@@ -38,20 +37,12 @@ export const NuevaNcPage = () => {
     });
 
     useEffect(() => {
-        if (ncId) return;
-        api.get('/calidad/no-conformidades/siguiente-numero', {
-            params: auditoriaId ? { auditoria_id: auditoriaId } : {},
-        })
-            .then(res => setSiguienteNumero(res.data))
-            .catch(() => setSiguienteNumero(null));
-    }, [ncId, auditoriaId]);
-
-    useEffect(() => {
         if (!ncId) return;
         api.get(`/calidad/no-conformidades/${ncId}`)
             .then(res => {
                 const nc = res.data;
                 setFormData({
+                    codigo: nc.codigo || '',
                     categoria: nc.categoria || 'NC',
                     requisito: nc.requisito || '',
                     hallazgo: nc.hallazgo,
@@ -59,7 +50,6 @@ export const NuevaNcPage = () => {
                     aceptada_oec: nc.aceptada_oec,
                     reiterada: nc.reiterada,
                 });
-                setCodigoActual(nc.codigo);
                 if (nc.archivo) setArchivoActual(nc.archivo);
                 setLoadingData(false);
                 setTimeout(() => {
@@ -80,6 +70,10 @@ export const NuevaNcPage = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!formData.codigo.trim()) {
+            await alert({ message: 'Complete el campo obligatorio: Número.' });
+            return;
+        }
         if (!formData.hallazgo.trim()) {
             await alert({ message: 'Complete el campo obligatorio: Hallazgo.' });
             return;
@@ -125,10 +119,8 @@ export const NuevaNcPage = () => {
             <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex flex-col gap-4">
                 <div className="flex items-end gap-4">
                     <div className="flex flex-col gap-1 w-28">
-                        <label className="text-xs font-semibold text-gray-700">Número</label>
-                        <div className="border border-gray-300 rounded px-2 py-1.5 text-sm font-semibold text-blue-700 bg-blue-50 text-center">
-                            {ncId ? (codigoActual || '—') : (siguienteNumero ?? '—')}
-                        </div>
+                        <label className="text-xs font-semibold text-gray-700">Número <span className="text-red-500">*</span></label>
+                        <input type="text" name="codigo" required maxLength={30} value={formData.codigo} onChange={handleChange} className="border border-gray-300 rounded px-2 py-1.5 text-sm font-semibold text-center outline-none focus:ring-2 focus:ring-blue-500" placeholder="Ej: 1" />
                     </div>
                     <div className="flex flex-col gap-1">
                         <label className="text-xs font-semibold text-gray-700">Categoría</label>

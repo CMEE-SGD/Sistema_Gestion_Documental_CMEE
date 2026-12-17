@@ -130,7 +130,7 @@ const ROLES_EVALUADOR = [
 ];
 
 const ACTIVIDADES_EVALUACION = [
-    { grupo: 'Evaluación', opciones: [{ key: 'EVAL_REMOTA', label: 'Remota' }, { key: 'EVAL_IN_SITU', label: 'In Situ' }] },
+    { grupo: 'Evaluación', opciones: [{ key: 'EVAL_REMOTA', label: 'Remota' }, { key: 'EVAL_IN_SITU', label: 'In Situ' }, { key: 'EVAL_PARCIAL_REMOTA', label: 'Parcialmente remota' }] },
     { grupo: 'Testificación', opciones: [{ key: 'TEST_PRESENCIAL', label: 'Presencial' }, { key: 'TEST_REMOTA', label: 'Remota' }] },
 ];
 

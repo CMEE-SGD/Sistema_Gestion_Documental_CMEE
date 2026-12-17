@@ -6,8 +6,8 @@ import { Modal } from '../../../shared/components/molecules/Modal';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 
+import { ArchivoFila, ListaArchivosPlan, archivosDePlan } from './ArchivosPlanAccion';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const autoResize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -148,6 +148,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Fecha Impl.</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Obs. SAE</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Ob.</th>
+                                            <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Archivo</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -158,6 +159,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                                 <td className="px-3 py-2">{c.fecha || '-'}</td>
                                                 <td className="px-3 py-2 whitespace-pre-wrap">{c.observaciones || '-'}</td>
                                                 <td className="px-3 py-2">{c.ob || '-'}</td>
+                                                <td className="px-3 py-2"><ArchivoFila fila={c} /></td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -174,6 +176,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Fecha Impl.</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Obs. SAE</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Ob.</th>
+                                            <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Archivo</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -184,17 +187,14 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                                 <td className="px-3 py-2">{a.fecha || '-'}</td>
                                                 <td className="px-3 py-2 whitespace-pre-wrap">{a.observaciones || '-'}</td>
                                                 <td className="px-3 py-2">{a.ob || '-'}</td>
+                                                <td className="px-3 py-2"><ArchivoFila fila={a} /></td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
                         )}
-                        {plan.archivo && (
-                            <a href={buildFileUrl(plan.archivo) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">
-                                {plan.archivo_nombre ? 'Ver/descargar: ' + plan.archivo_nombre : 'Ver/descargar archivo'}
-                            </a>
-                        )}
+                        <ListaArchivosPlan archivos={archivosDePlan(plan)} />
                     </div>
                 </div>
 

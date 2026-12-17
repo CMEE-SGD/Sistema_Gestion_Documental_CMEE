@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, ParseIntPipe, UseInterceptors, UploadedFile, UploadedFiles, InternalServerErrorException, BadRequestException, NotFoundException, Query, Request, Res } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, ParseIntPipe, HttpException, UseInterceptors, UploadedFile, UploadedFiles, InternalServerErrorException, BadRequestException, NotFoundException, Query, Request, Res } from '@nestjs/common';
 import { FileInterceptor, FileFieldsInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'crypto';
 import { memoryStorage } from 'multer';
@@ -28,6 +28,8 @@ import { decodificarNombreArchivo } from '../common/helpers/encoding';
 /** Documentos de respaldo de un trabajo no conforme: hasta 10 por envío, 25 MB cada uno. */
 const MAX_ARCHIVOS_TNC = 10;
 const MAX_BYTES_ARCHIVO_TNC = 25 * 1024 * 1024;
+
+const MAX_ARCHIVOS_PLAN = 15;
 
 @Controller('calidad')
 @UseGuards(JwtAuthGuard, AccessGuard)
@@ -74,7 +76,7 @@ export class CalidadController {
    * Guarda un archivo de NC en uploads/calidad/noconformidades/{año}/{mes}
    * con el nombre NC-{numero}-{DDMMYYYY}{ext} y devuelve su URL pública.
    */
-  private guardarArchivoNc(file: Express.Multer.File, numero: number): string {
+  private guardarArchivoNc(file: Express.Multer.File, numero: string): string {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
     const now = new Date();
@@ -83,7 +85,7 @@ export class CalidadController {
     const mes = meses[now.getMonth()];
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const filename = `NC-${numero}-${dd}${mm}${now.getFullYear()}-${Date.now()}${ext}`;
+    const filename = `NC-${numero.replace(/\s+/g, '_')}-${dd}${mm}${now.getFullYear()}-${Date.now()}${ext}`;
     const p = join('.', 'uploads', 'calidad', 'noconformidades', año, mes);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
     fs.writeFileSync(join(p, filename), file.buffer);
@@ -98,7 +100,8 @@ export class CalidadController {
     const original = decodificarNombreArchivo(file.originalname);
     const ext = extname(original);
     const name = original.replace(ext, '').replace(/\s+/g, '_');
-    const filename = `${name}_${Date.now()}${ext}`;
+    // Sufijo aleatorio: varios documentos con el mismo nombre no se pisan.
+    const filename = `${name}_${Date.now()}_${Math.round(Math.random() * 1e6)}${ext}`;
     const now = new Date();
     const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const año = now.getFullYear().toString();
@@ -107,6 +110,45 @@ export class CalidadController {
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
     fs.writeFileSync(join(p, filename), file.buffer);
     return `/uploads/calidad/noconformidades/${año}/${mes}/${filename}`;
+  }
+
+  /**
+   * Reparte los archivos subidos entre las correcciones y acciones correctivas:
+   * cada fila indica con `archivo_indice` cuál le toca. De lo que ya tenía el
+   * plan solo se conservan rutas conocidas, nunca las que invente el cliente.
+   */
+  private asignarArchivosPlan(plan: any, anterior: any, nuevos: Express.Multer.File[]) {
+    const tablas = ['correcciones', 'accionesCorrectivas'] as const;
+    const filasDe = (p: any, tabla: string): any[] => (Array.isArray(p?.[tabla]) ? p[tabla] : []);
+    const conocidos = new Map<string, string>(
+      tablas.flatMap((t) => filasDe(anterior, t)).filter((f) => f?.archivo).map((f) => [f.archivo, f.archivo_nombre]),
+    );
+    // Documentos sueltos de planes anteriores al adjunto por fila: se conservan.
+    const sueltos: any[] = Array.isArray(anterior.archivos)
+      ? anterior.archivos
+      : anterior.archivo ? [{ archivo: anterior.archivo, archivo_nombre: anterior.archivo_nombre }] : [];
+
+    const tieneNuevo = (f: any) => Number.isInteger(f?.archivo_indice) && !!nuevos[f.archivo_indice];
+    const total = tablas.flatMap((t) => filasDe(plan, t)).filter((f) => tieneNuevo(f) || conocidos.has(f?.archivo)).length;
+    if (total > MAX_ARCHIVOS_PLAN) {
+      throw new BadRequestException(`El plan de acción admite hasta ${MAX_ARCHIVOS_PLAN} archivos`);
+    }
+
+    const { archivo: _archivo, archivo_nombre: _nombre, archivos: _archivos, ...resto } = plan;
+    const resultado: any = { ...resto };
+    if (sueltos.length > 0) resultado.archivos = sueltos;
+    for (const tabla of tablas) {
+      if (!Array.isArray(plan[tabla])) continue;
+      resultado[tabla] = plan[tabla].map((fila: any) => {
+        const { archivo, archivo_nombre: _n, archivo_indice: _i, ...datos } = fila ?? {};
+        if (tieneNuevo(fila)) {
+          const file = nuevos[fila.archivo_indice];
+          return { ...datos, archivo: this.guardarArchivoGeneral(file), archivo_nombre: decodificarNombreArchivo(file.originalname) };
+        }
+        return conocidos.has(archivo) ? { ...datos, archivo, archivo_nombre: conocidos.get(archivo) } : datos;
+      });
+    }
+    return resultado;
   }
 
   // ==================== AUDITORÍAS ====================
@@ -210,12 +252,11 @@ export class CalidadController {
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage() }))
   async createNc(@Body() dto: CreateNcDto, @UploadedFile() file?: Express.Multer.File, @Request() req?: any) {
     const data: any = { ...dto };
-    const numero = await this.calidadService.siguienteNumeroNc(data.auditoria_id);
-    data.codigo = String(numero);
-    if (file) data.archivo = this.guardarArchivoNc(file, numero);
+    if (file) data.archivo = this.guardarArchivoNc(file, data.codigo);
     try {
       return await this.calidadService.createNc(data, req?.user?.persona_id ?? null);
     } catch (error: any) {
+      if (error instanceof HttpException) throw error;
       console.error('Error creando no conformidad:', error);
       if (error.code === 'P2002') throw new BadRequestException(`La no conformidad con número "${data.codigo}" ya existe`);
       if (error.code === 'P2003') throw new BadRequestException('El responsable seleccionado no existe');
@@ -227,12 +268,6 @@ export class CalidadController {
   @RequireAccess('Gestion de Calidad', 2)
   findAllNcs() {
     return this.calidadService.findAllNcs();
-  }
-
-  @Get('no-conformidades/siguiente-numero')
-  @RequireAccess('Gestion de Calidad', 2)
-  siguienteNumeroNc(@Query('auditoria_id') auditoriaId?: string) {
-    return this.calidadService.siguienteNumeroNc(auditoriaId ? Number(auditoriaId) : undefined);
   }
 
   @Get('auditorias/:auditoriaId/no-conformidades')
@@ -251,7 +286,7 @@ export class CalidadController {
   @RequireAccess('Gestion de Calidad', 4)
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'archivo', maxCount: 1 },
-    { name: 'plan_accion_archivo', maxCount: 1 },
+    { name: 'plan_accion_archivo', maxCount: MAX_ARCHIVOS_PLAN },
   ], { storage: memoryStorage() }))
   async updateNc(
     @Param('id', ParseIntPipe) id: number,
@@ -259,25 +294,26 @@ export class CalidadController {
     @UploadedFiles() files?: { archivo?: Express.Multer.File[]; plan_accion_archivo?: Express.Multer.File[] },
   ) {
     const data: any = { ...dto };
-    if (files?.archivo?.[0] || files?.plan_accion_archivo?.[0]) {
+    const nuevos = files?.plan_accion_archivo ?? [];
+    if (files?.archivo?.[0] || nuevos.length > 0 || data.plan_accion !== undefined) {
       const nc = await this.prisma.noConformidad.findUnique({
         where: { id },
-        select: { codigo: true },
+        select: { codigo: true, plan_accion: true },
       });
+      if (!nc) throw new NotFoundException('La no conformidad no existe');
       if (files?.archivo?.[0]) {
-        data.archivo = this.guardarArchivoNc(files.archivo[0], parseInt(nc?.codigo || '0', 10) || 0);
+        data.archivo = this.guardarArchivoNc(files.archivo[0], data.codigo || nc.codigo);
       }
-      if (files?.plan_accion_archivo?.[0]) {
-        data.plan_accion = {
-          ...(typeof data.plan_accion === 'object' && data.plan_accion !== null ? data.plan_accion : {}),
-          archivo: this.guardarArchivoGeneral(files.plan_accion_archivo[0]),
-          archivo_nombre: decodificarNombreArchivo(files.plan_accion_archivo[0].originalname),
-        };
+      if (nuevos.length > 0 || data.plan_accion !== undefined) {
+        const anterior: any = nc.plan_accion ?? {};
+        const plan: any = typeof data.plan_accion === 'object' && data.plan_accion !== null ? data.plan_accion : anterior;
+        data.plan_accion = this.asignarArchivosPlan(plan, anterior, nuevos);
       }
     }
     try {
       return await this.calidadService.updateNc(id, data);
     } catch (error: any) {
+      if (error instanceof HttpException) throw error;
       console.error('Error actualizando no conformidad:', error);
       if (error.code === 'P2002') throw new BadRequestException(`El número "${data.codigo}" ya existe`);
       if (error.code === 'P2025') throw new NotFoundException('La no conformidad no existe');

@@ -97,6 +97,10 @@ function validarAuditoriaAdicional(data: { tipo?: any; adicional?: boolean | nul
     }
   }
 
+/** Ordena las no conformidades por su número, de menor a mayor. */
+const porNumeroNc = <T extends { codigo: string }>(ncs: T[]) =>
+  [...ncs].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
+
 @Injectable()
 export class CalidadService {
   constructor(private prisma: PrismaService) {}
@@ -423,7 +427,7 @@ export class CalidadService {
       },
     });
     if (!auditoria) throw new NotFoundException(`Auditoría con ID ${id} no encontrada`);
-    return auditoria;
+    return { ...auditoria, no_conformidades: porNumeroNc(auditoria.no_conformidades) };
   }
 
   /**
@@ -595,25 +599,21 @@ export class CalidadService {
 
   // ==================== NO CONFORMIDADES ====================
 
-  private async calcularSiguienteNumeroNc(auditoriaId?: number) {
-    const ncs = await this.prisma.noConformidad.findMany({
-      where: auditoriaId ? { auditoria_id: auditoriaId } : { auditoria_id: null },
-      select: { codigo: true },
+  /** El número no se repite entre las NC (o comentarios) activas de la misma auditoría. */
+  private async validarNumeroNc(codigo: string, auditoriaId: number | null, categoria: string, exceptoId?: number) {
+    const repetida = await this.prisma.noConformidad.findFirst({
+      where: { activo: true, codigo, auditoria_id: auditoriaId, categoria, id: exceptoId ? { not: exceptoId } : undefined },
+      select: { id: true },
     });
-    let max = 0;
-    for (const nc of ncs) {
-      const n = parseInt(nc.codigo, 10);
-      if (!isNaN(n) && n > max) max = n;
+    if (repetida) {
+      const tipo = categoria === 'COM' ? 'un comentario' : 'una no conformidad';
+      throw new BadRequestException(`Ya existe ${tipo} con el número "${codigo}"`);
     }
-    return max + 1;
-  }
-
-  async siguienteNumeroNc(auditoriaId?: number) {
-    return this.calcularSiguienteNumeroNc(auditoriaId);
   }
 
   async createNc(data: CreateNcDto, personaId?: number | null) {
     const estado = EstadoNC.ABIERTA;
+    await this.validarNumeroNc(data.codigo, data.auditoria_id ?? null, data.categoria || 'NC');
     return this.prisma.$transaction(async (tx) => {
       const nc = await tx.noConformidad.create({
         data: {
@@ -658,23 +658,23 @@ export class CalidadService {
   }
 
   async findAllNcs() {
-    return this.prisma.noConformidad.findMany({
+    const ncs = await this.prisma.noConformidad.findMany({
       where: { activo: true, auditoria_id: null },
       include: {
         responsable: { select: { id: true, nombre: true, apellidos: true } },
       },
-      orderBy: { createdAt: 'desc' },
     });
+    return porNumeroNc(ncs);
   }
 
   async findNcsByAuditoria(auditoriaId: number) {
-    return this.prisma.noConformidad.findMany({
+    const ncs = await this.prisma.noConformidad.findMany({
       where: { auditoria_id: auditoriaId, activo: true },
       include: {
         responsable: { select: { id: true, nombre: true, apellidos: true } },
       },
-      orderBy: { createdAt: 'desc' },
     });
+    return porNumeroNc(ncs);
   }
 
   async findOneNc(id: number) {
@@ -700,6 +700,14 @@ export class CalidadService {
     const clean = { ...(data as any) };
     // El estado solo se modifica vía el endpoint de transición (máquina de estados)
     delete clean.estado;
+    if (clean.codigo !== undefined || clean.categoria !== undefined) {
+      await this.validarNumeroNc(
+        clean.codigo ?? actual.codigo,
+        clean.auditoria_id ?? actual.auditoria_id,
+        clean.categoria || actual.categoria,
+        id,
+      );
+    }
     // Con la NC ya cerrada, lo que sostiene el cierre (plan de acción,
     // verificación de eficacia y fecha de cierre) es evidencia: no se reescribe.
     // Para cambiarlo hay que reabrir la NC indicando el motivo (MC21 Anexo I).

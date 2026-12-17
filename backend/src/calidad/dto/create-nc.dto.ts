@@ -1,12 +1,18 @@
-import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean, IsObject } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean, IsObject, Matches, MaxLength } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ClasificacionNC } from '@prisma/client';
 
 export class CreateNcDto {
-  // El número de la NC se asigna automáticamente por el backend (secuencial global)
+  // Número de la NC o del comentario: lo escribe el usuario. También forma parte
+  // del nombre del archivo adjunto, por eso no admite caracteres de ruta.
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
-  codigo?: string;
+  @IsNotEmpty({ message: 'El número es obligatorio' })
+  @MaxLength(30, { message: 'El número no puede superar 30 caracteres' })
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/, {
+    message: 'El número solo puede tener letras, números, espacios, puntos, guiones y guion bajo',
+  })
+  codigo: string;
 
   // Opcional: si se crea dentro de una auditoría, queda asociada a ella
   @IsInt()
