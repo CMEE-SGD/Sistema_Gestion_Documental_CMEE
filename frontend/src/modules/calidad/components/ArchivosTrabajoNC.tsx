@@ -14,7 +14,7 @@ interface ArchivoTNC {
   createdAt: string;
 }
 
-const MAX_ARCHIVOS = 10;
+const MAX_ARCHIVOS = 30;
 const MAX_MB = 25;
 
 function formatearTamano(bytes: number): string {
