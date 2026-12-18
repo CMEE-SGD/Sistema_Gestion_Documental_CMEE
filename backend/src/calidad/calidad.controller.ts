@@ -25,14 +25,14 @@ import { RequireAccess } from '../auth/decorators/access.decorator';
 import { SinMotivo } from '../auditoria/sin-motivo.decorator';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
-/** Documentos de respaldo de un trabajo no conforme: hasta 10 por envío, 25 MB cada uno. */
-const MAX_ARCHIVOS_TNC = 10;
+/** Documentos de respaldo de un trabajo no conforme: hasta 30 por envío, 25 MB cada uno. */
+const MAX_ARCHIVOS_TNC = 30;
 const MAX_BYTES_ARCHIVO_TNC = 25 * 1024 * 1024;
 
 // Máximo por corrección, acción correctiva o planificación de auditoría.
-const MAX_ARCHIVOS = 10;
+const MAX_ARCHIVOS = 30;
 // Tope de una sola petición: el plan reparte sus archivos entre varias filas.
-const MAX_SUBIDA_PLAN = 200;
+const MAX_SUBIDA_PLAN = 1000;
 
 @Controller('calidad')
 @UseGuards(JwtAuthGuard, AccessGuard)

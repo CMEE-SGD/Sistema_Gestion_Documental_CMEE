@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { buildFileUrl } from '../../../shared/utils/backendUrl';
 
 /** Máximo por corrección, acción correctiva o planificación de auditoría. */
-export const MAX_ARCHIVOS = 10;
+export const MAX_ARCHIVOS = 30;
 
 export interface ArchivoPlan {
   archivo: string;
