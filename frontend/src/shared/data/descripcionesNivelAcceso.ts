@@ -79,18 +79,38 @@ export const DESCRIPCION_NIVELES: Record<string, Partial<Record<number, string>>
     1: 'Ver productos y movimientos',
     2: 'Ver productos y movimientos',
     3: 'Ver productos y movimientos',
-    4: 'Editar y registrar movimientos',
-    5: 'Dar de baja productos',
+    4: 'Editar, registrar entradas y crear actas',
+    5: 'Dar de baja productos y ajustar stock a la baja',
   },
-  // Cualquier nivel habilita el icono de alertas; el contenido sigue limitado
-  // a los módulos (facturación, recepción, inventario) a los que el grupo ya
-  // tenga acceso.
+  // Alertas: cualquier nivel las habilita. Cada tipo exige además que el grupo
+  // tenga acceso al módulo de donde salen sus datos.
   Alertas: {
-    1: 'Ver alertas de sus módulos',
-    2: 'Ver alertas de sus módulos',
-    3: 'Ver alertas de sus módulos',
-    4: 'Ver alertas de sus módulos',
-    5: 'Ver alertas de sus módulos',
+    1: 'Ver todas las alertas',
+    2: 'Ver todas las alertas',
+    3: 'Ver todas las alertas',
+    4: 'Ver todas las alertas',
+    5: 'Ver todas las alertas',
+  },
+  'Alertas Facturas': {
+    1: 'Ver alertas de facturas',
+    2: 'Ver alertas de facturas',
+    3: 'Ver alertas de facturas',
+    4: 'Ver alertas de facturas',
+    5: 'Ver alertas de facturas',
+  },
+  'Alertas Calibraciones': {
+    1: 'Ver alertas de calibraciones',
+    2: 'Ver alertas de calibraciones',
+    3: 'Ver alertas de calibraciones',
+    4: 'Ver alertas de calibraciones',
+    5: 'Ver alertas de calibraciones',
+  },
+  'Alertas Inventario': {
+    1: 'Ver alertas de inventario',
+    2: 'Ver alertas de inventario',
+    3: 'Ver alertas de inventario',
+    4: 'Ver alertas de inventario',
+    5: 'Ver alertas de inventario',
   },
 };
 

@@ -9,9 +9,10 @@ import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
+import { ListaArchivosPlan, ListaPendientes, archivosDePlan, MAX_ARCHIVOS, type ArchivoPlan } from '../components/ArchivosPlanAccion';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const autoResize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const el = e.target;
     el.style.height = 'auto';
@@ -37,6 +38,15 @@ const formats = [
     'table-better'
 ];
 
+// `files` son los archivos elegidos y aún sin guardar.
+type FilaPlan = {
+    correccion?: string; accion?: string; evidencia: string; fecha: string; observaciones: string; ob: string;
+    archivos?: ArchivoPlan[]; files?: File[];
+};
+
+const conArchivos = (filas: any[] = []): FilaPlan[] =>
+    filas.map(({ archivo, archivo_nombre, ...fila }) => ({ ...fila, archivos: archivosDePlan({ archivo, archivo_nombre, ...fila }) }));
+
 export const PlanAccionPage = () => {
     const { auditoriaId: rawAid, ncId: rawNcId } = useParams<{auditoriaId: string; ncId: string}>();
     const auditoriaId = rawAid ? decodeId(rawAid) : undefined;
@@ -57,12 +67,13 @@ export const PlanAccionPage = () => {
     const [analisisCausa, setAnalisisCausa] = useState('');
     const [obCausa, setObCausa] = useState('');
 
-    const [correcciones, setCorrecciones] = useState([
+    const [correcciones, setCorrecciones] = useState<FilaPlan[]>([
         { correccion: '', evidencia: '', fecha: '', observaciones: '', ob: '' },
     ]);
-    const [correccionFile, setCorreccionFile] = useState<File | null>(null);
-    const [planArchivoActual, setPlanArchivoActual] = useState<string | null>(null);
-    const [accionesCorrectivas, setAccionesCorrectivas] = useState([
+    // Copia de las tablas tal como están guardadas, para deshacer al cancelar.
+    const [guardado, setGuardado] = useState('');
+    const [numeroNc, setNumeroNc] = useState('');
+    const [accionesCorrectivas, setAccionesCorrectivas] = useState<FilaPlan[]>([
         { accion: '', evidencia: '', fecha: '', observaciones: '', ob: '' },
     ]);
 
@@ -75,7 +86,7 @@ export const PlanAccionPage = () => {
     const [observacionesVerif, setObservacionesVerif] = useState('');
 
     useEffect(() => {
-        api.get('/personas')
+        api.get('/personas/selector')
             .then(res => setPersonas(res.data))
             .catch(() => setPersonas([]));
     }, []);
@@ -87,6 +98,7 @@ export const PlanAccionPage = () => {
                 const nc = res.data;
                 const pa = nc.plan_accion;
                 setEstadoNc(nc.estado || '');
+                setNumeroNc(nc.codigo || '');
                 if (pa) {
                     setPlanAccionExists(true);
                     setAnalisisExtension(pa.analisisExtension || '');
@@ -94,9 +106,9 @@ export const PlanAccionPage = () => {
                     setAnalisisCausa(pa.analisisCausa || '');
                     setObCausa(pa.obCausa || '');
                     setCausaRaiz(pa.causaRaiz || '');
-                    if (pa.correcciones && pa.correcciones.length > 0) setCorrecciones(pa.correcciones);
-                    if (pa.accionesCorrectivas && pa.accionesCorrectivas.length > 0) setAccionesCorrectivas(pa.accionesCorrectivas);
-                    if (pa.archivo) setPlanArchivoActual(pa.archivo);
+                    if (pa.correcciones && pa.correcciones.length > 0) setCorrecciones(conArchivos(pa.correcciones));
+                    if (pa.accionesCorrectivas && pa.accionesCorrectivas.length > 0) setAccionesCorrectivas(conArchivos(pa.accionesCorrectivas));
+                    setGuardado(JSON.stringify({ correcciones: conArchivos(pa.correcciones), acciones: conArchivos(pa.accionesCorrectivas) }));
                 }
                 if (nc.verificacion_eficacia) {
                     setVerificacion(nc.verificacion_eficacia);
@@ -126,6 +138,46 @@ export const PlanAccionPage = () => {
         const copy = [...accionesCorrectivas]; (copy[i] as any)[field] = value; setAccionesCorrectivas(copy);
     };
 
+    const cambiarFila = (tabla: 'correcciones' | 'acciones', i: number, cambios: Partial<FilaPlan>) =>
+        (tabla === 'correcciones' ? setCorrecciones : setAccionesCorrectivas)(filas => filas.map((f, idx) => idx === i ? { ...f, ...cambios } : f));
+
+    const agregarArchivos = async (tabla: 'correcciones' | 'acciones', i: number, fila: FilaPlan, lista: FileList | null) => {
+        const elegidos = Array.from(lista || []);
+        if ((fila.archivos?.length || 0) + (fila.files?.length || 0) + elegidos.length > MAX_ARCHIVOS) {
+            await alert({ message: `Cada corrección o acción correctiva admite hasta ${MAX_ARCHIVOS} archivos.` });
+            return;
+        }
+        cambiarFila(tabla, i, { files: [...(fila.files || []), ...elegidos] });
+    };
+
+    const cancelarEdicion = () => {
+        if (guardado) {
+            const g = JSON.parse(guardado);
+            if (g.correcciones?.length) setCorrecciones(g.correcciones);
+            if (g.acciones?.length) setAccionesCorrectivas(g.acciones);
+        }
+        setEditing(false);
+    };
+
+    const celdaArchivo = (tabla: 'correcciones' | 'acciones', i: number, fila: FilaPlan) => {
+        const guardados = fila.archivos || [];
+        const pendientes = fila.files || [];
+        const total = guardados.length + pendientes.length;
+        return (
+            <div className="col-span-2 p-2 border-l border-gray-200 text-xs flex flex-col items-start gap-1">
+                <ListaArchivosPlan archivos={guardados} onQuitar={readOnly ? undefined : n => cambiarFila(tabla, i, { archivos: guardados.filter((_, idx) => idx !== n) })} />
+                <ListaPendientes archivos={pendientes} onQuitar={n => cambiarFila(tabla, i, { files: pendientes.filter((_, idx) => idx !== n) })} />
+                {readOnly && total === 0 && <span className="text-gray-400">-</span>}
+                {!readOnly && total < MAX_ARCHIVOS && (
+                    <label className="cursor-pointer px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium">
+                        Adjuntar ({total}/{MAX_ARCHIVOS})
+                        <input type="file" multiple accept=".xlsx,.xls,.pdf,.doc,.docx" className="hidden" onChange={e => { agregarArchivos(tabla, i, fila, e.target.files); e.target.value = ''; }} />
+                    </label>
+                )}
+            </div>
+        );
+    };
+
     const handleSave = async () => {
         setLoading(true);
         try {
@@ -136,8 +188,12 @@ export const PlanAccionPage = () => {
                 return;
             }
             const fd = new FormData();
-            fd.append('plan_accion', JSON.stringify({ analisisExtension, obExtension, analisisCausa, obCausa, causaRaiz, correcciones, accionesCorrectivas }));
-            if (correccionFile) fd.append('plan_accion_archivo', correccionFile);
+            // Los archivos nuevos viajan aparte y cada fila indica cuáles le tocan.
+            const nuevos: File[] = [];
+            const preparar = (filas: FilaPlan[]) => filas.map(({ files, ...fila }) =>
+                files?.length ? { ...fila, archivo_indices: files.map(f => nuevos.push(f) - 1) } : fila);
+            fd.append('plan_accion', JSON.stringify({ analisisExtension, obExtension, analisisCausa, obCausa, causaRaiz, correcciones: preparar(correcciones), accionesCorrectivas: preparar(accionesCorrectivas) }));
+            nuevos.forEach(f => fd.append('plan_accion_archivo', f));
             const motivo = await pedirMotivo({ title: 'Guardar plan de acción', message: 'Va a guardar el plan de acción de esta no conformidad.', confirmLabel: 'Guardar' });
             if (!motivo) return;
             await api.patch(`/calidad/no-conformidades/${ncId}`, fd, { motivo });
@@ -247,7 +303,7 @@ export const PlanAccionPage = () => {
 
                 {/* No. NC */}
                 <div className="mb-4">
-                    <span className="text-xs font-semibold text-gray-500">No. NC: <span className="text-gray-800">{ncId}</span></span>
+                    <span className="text-xs font-semibold text-gray-500">No. NC: <span className="text-gray-800">{numeroNc}</span></span>
                 </div>
 
                 {/* Análisis de Extensión */}
@@ -324,17 +380,18 @@ export const PlanAccionPage = () => {
                 <div className="border border-gray-300 rounded mb-4 overflow-hidden">
                     <div className="grid grid-cols-12 bg-gray-100 border-b border-gray-300 text-xs font-bold text-gray-700">
                         <div className="col-span-3 px-3 py-2">Corrección</div>
-                        <div className="col-span-3 px-3 py-2">Evidencia/s a presentar</div>
+                        <div className="col-span-2 px-3 py-2">Evidencia/s a presentar</div>
                         <div className="col-span-2 px-3 py-2">Fecha Implementación</div>
                         <div className="col-span-2 px-3 py-2">Observaciones SAE</div>
-                        <div className="col-span-2 px-3 py-2 text-center">Ob.</div>
+                        <div className="col-span-1 px-3 py-2 text-center">Ob.</div>
+                        <div className="col-span-2 px-3 py-2">Archivo</div>
                     </div>
                     {correcciones.map((c, i) => (
                         <div key={i} className="grid grid-cols-12 border-b border-gray-200 last:border-b-0">
                             <div className="col-span-3 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={c.correccion} onChange={e => updateCorreccion(i, 'correccion', e.target.value)} onInput={autoResize} placeholder="Describa la corrección..." readOnly={readOnly} />
                             </div>
-                            <div className="col-span-3 p-2 border-r border-gray-200">
+                            <div className="col-span-2 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={c.evidencia} onChange={e => updateCorreccion(i, 'evidencia', e.target.value)} onInput={autoResize} placeholder="Evidencia a presentar..." readOnly={readOnly} />
                             </div>
                             <div className="col-span-2 p-2 border-r border-gray-200">
@@ -343,12 +400,13 @@ export const PlanAccionPage = () => {
                             <div className="col-span-2 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={c.observaciones} onChange={e => updateCorreccion(i, 'observaciones', e.target.value)} onInput={autoResize} placeholder="Sin observaciones" readOnly={readOnly} />
                             </div>
-                            <div className="col-span-2 p-2 border-l border-gray-200">
+                            <div className="col-span-1 p-2 border-l border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={c.ob} onChange={e => updateCorreccion(i, 'ob', e.target.value)} onInput={autoResize} placeholder="Ob." readOnly={readOnly} />
                                 {!readOnly && correcciones.length > 1 && (
                                     <button type="button" onClick={() => removeCorreccion(i)} className="text-red-500 hover:text-red-700 mt-1"><Trash2 className="w-3 h-3" /></button>
                                 )}
                             </div>
+                            {celdaArchivo('correcciones', i, c)}
                         </div>
                     ))}
                     <div className="p-2 text-center bg-gray-50">
@@ -360,17 +418,18 @@ export const PlanAccionPage = () => {
                 <div className="border border-gray-300 rounded overflow-hidden">
                     <div className="grid grid-cols-12 bg-gray-100 border-b border-gray-300 text-xs font-bold text-gray-700">
                         <div className="col-span-3 px-3 py-2">Acción Correctiva</div>
-                        <div className="col-span-3 px-3 py-2">Evidencia/s a presentar</div>
+                        <div className="col-span-2 px-3 py-2">Evidencia/s a presentar</div>
                         <div className="col-span-2 px-3 py-2">Fecha Implementación</div>
                         <div className="col-span-2 px-3 py-2">Observaciones SAE</div>
-                        <div className="col-span-2 px-3 py-2 text-center">Ob.</div>
+                        <div className="col-span-1 px-3 py-2 text-center">Ob.</div>
+                        <div className="col-span-2 px-3 py-2">Archivo</div>
                     </div>
                     {accionesCorrectivas.map((a, i) => (
                         <div key={i} className="grid grid-cols-12 border-b border-gray-200 last:border-b-0">
                             <div className="col-span-3 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={a.accion} onChange={e => updateAccion(i, 'accion', e.target.value)} onInput={autoResize} placeholder="Describa la acción correctiva..." readOnly={readOnly} />
                             </div>
-                            <div className="col-span-3 p-2 border-r border-gray-200">
+                            <div className="col-span-2 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={a.evidencia} onChange={e => updateAccion(i, 'evidencia', e.target.value)} onInput={autoResize} placeholder="Evidencia a presentar..." readOnly={readOnly} />
                             </div>
                             <div className="col-span-2 p-2 border-r border-gray-200">
@@ -379,12 +438,13 @@ export const PlanAccionPage = () => {
                             <div className="col-span-2 p-2 border-r border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={a.observaciones} onChange={e => updateAccion(i, 'observaciones', e.target.value)} onInput={autoResize} placeholder="Sin observaciones" readOnly={readOnly} />
                             </div>
-                            <div className="col-span-2 p-2 border-l border-gray-200">
+                            <div className="col-span-1 p-2 border-l border-gray-200">
                                 <textarea className="w-full border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-blue-500 resize-none overflow-hidden" value={a.ob} onChange={e => updateAccion(i, 'ob', e.target.value)} onInput={autoResize} placeholder="Ob." readOnly={readOnly} />
                                 {!readOnly && accionesCorrectivas.length > 1 && (
                                     <button type="button" onClick={() => removeAccion(i)} className="text-red-500 hover:text-red-700 mt-1"><Trash2 className="w-3 h-3" /></button>
                                 )}
                             </div>
+                            {celdaArchivo('acciones', i, a)}
                         </div>
                     ))}
                     <div className="p-2 text-center bg-gray-50">
@@ -392,31 +452,11 @@ export const PlanAccionPage = () => {
                     </div>
                 </div>
 
-                {/* Archivo adjunto */}
-                {!readOnly && (
-                    <div className="mt-4 p-3 bg-gray-50 border border-gray-300 rounded">
-                        <label className="text-xs font-semibold text-gray-700 block mb-1">Adjuntar archivo (Correcciones):</label>
-                        <input type="file" accept=".xlsx,.xls,.pdf,.doc,.docx" className="text-xs text-gray-600 file:mr-2 file:py-1.5 file:px-4 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" onChange={e => setCorreccionFile(e.target.files?.[0] || null)} />
-                        {correccionFile ? (
-                            <p className="text-xs text-gray-500 mt-1">Seleccionado: {correccionFile.name}</p>
-                        ) : planArchivoActual ? (
-                            <a href={buildFileUrl(planArchivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline mt-1 inline-block">Ver archivo actual</a>
-                        ) : null}
-                    </div>
-                )}
-
-                {readOnly && planArchivoActual && (
-                    <div className="mt-4 p-3 bg-gray-50 border border-gray-300 rounded">
-                        <div className="text-xs font-semibold text-gray-700 mb-1">Archivo adjunto (Plan de Acción):</div>
-                        <a href={buildFileUrl(planArchivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">Ver/descargar archivo</a>
-                    </div>
-                )}
-
                 <div className="mt-6 flex justify-end border-t border-gray-200 pt-4">
                     {!readOnly && (
                         <>
                             {planAccionExists && (
-                                <button type="button" onClick={() => setEditing(false)} className="px-5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-md shadow-sm transition-colors flex items-center gap-2 mr-2">
+                                <button type="button" onClick={cancelarEdicion} className="px-5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-md shadow-sm transition-colors flex items-center gap-2 mr-2">
                                     <X className="w-4 h-4" /> Cancelar
                                 </button>
                             )}
@@ -464,12 +504,7 @@ export const PlanAccionPage = () => {
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div className="flex flex-col gap-1">
                                     <label className="text-xs font-semibold text-gray-700">Aprobado por (Jefe de Calidad) <span className="text-red-500">*</span></label>
-                                    <select value={verificadorId} onChange={e => setVerificadorId(e.target.value)} className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full bg-white">
-                                        <option value="">Seleccione el Jefe de Calidad...</option>
-                                        {listaJefes.map((p: any) => (
-                                            <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                        ))}
-                                    </select>
+                                    <SelectBuscable value={verificadorId} onChange={setVerificadorId} options={listaJefes.map((p: any) => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos}` }))} placeholder="Escriba para buscar al Jefe de Calidad..." className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full bg-white" />
                                 </div>
                                 <div className="flex flex-col gap-1">
                                     <label className="text-xs font-semibold text-gray-700">Fecha de verificación <span className="text-red-500">*</span></label>

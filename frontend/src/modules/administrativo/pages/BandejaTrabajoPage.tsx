@@ -50,6 +50,7 @@ import VistaDetalleEquipo from '../components/VistaDetalleEquipo';
 import { type OrdenTrabajoDetalle, otrosLaboratorios } from '../components/VistaDetalleOrden';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -432,7 +433,7 @@ function AsignarTecnicoModal({
   const { data: personas } = useQuery<PersonaOption[]>({
     queryKey: ['personas', 'laboratorio', laboratorioId],
     queryFn: async () => {
-      const res = await api.get('/personas', {
+      const res = await api.get('/personas/selector', {
         params: { laboratorio_id: laboratorioId },
       });
       return res.data;
@@ -506,25 +507,15 @@ function AsignarTecnicoModal({
               >
                 Técnico
               </label>
-              <select
+              <SelectBuscable
                 id="asignar-tecnico-select"
-                value={selectedTecnicoId ?? ''}
-                onChange={(e) =>
-                  setSelectedTecnicoId(
-                    e.target.value ? Number(e.target.value) : null,
-                  )
-                }
+                value={selectedTecnicoId ? String(selectedTecnicoId) : ''}
+                onChange={(v) => setSelectedTecnicoId(v ? Number(v) : null)}
                 disabled={!laboratorioId}
+                options={(personas ?? []).map((p) => ({ value: String(p.id), label: `${p.grado ? `${p.grado} ` : ''}${p.nombre} ${p.apellidos}` }))}
+                placeholder="Escriba para buscar un técnico…"
                 className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              >
-                <option value="">Seleccione un técnico…</option>
-                {personas?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.grado ? `${p.grado} ` : ''}
-                    {p.nombre} {p.apellidos}
-                  </option>
-                ))}
-              </select>
+              />
               {!laboratorioId && (
                 <p className="mt-1.5 text-xs text-destructive">
                   Este equipo no tiene laboratorio asignado — no se puede

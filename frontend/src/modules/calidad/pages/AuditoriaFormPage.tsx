@@ -5,10 +5,11 @@ import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { decodeId } from '../../../shared/utils/ids';
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 import { MOTIVOS_AUDITORIA_ADICIONAL } from './auditorias';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
+import { ListaArchivosPlan, ListaPendientes, archivosDeAuditoria, MAX_ARCHIVOS, type ArchivoPlan } from '../components/ArchivosPlanAccion';
 const AutoGrowTextarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => {
     const ref = useRef<HTMLTextAreaElement>(null);
     const autoGrow = () => {
@@ -32,10 +33,10 @@ const AutoGrowTextarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) =>
 };
 
 const SECCIONES_EQUIPO = [
-    { value: 'EVALUADOR_LIDER', label: 'Evaluador líder' },
-    { value: 'EVALUADOR_CALIDAD', label: 'Evaluador de gestión de la calidad' },
-    { value: 'EVALUADOR_TECNICO', label: 'Evaluador Técnico' },
-    { value: 'EVALUADOR_ENTRENAMIENTO', label: 'Evaluador en entrenamiento' },
+    { value: 'AUDITOR_LIDER', label: 'Auditor líder' },
+    { value: 'AUDITOR_CALIDAD', label: 'Auditor de gestión de la calidad' },
+    { value: 'AUDITOR_TECNICO', label: 'Auditor Técnico' },
+    { value: 'AUDITOR_ENTRENAMIENTO', label: 'Auditor en entrenamiento' },
     { value: 'OBSERVADOR', label: 'Observador' },
 ];
 
@@ -43,17 +44,17 @@ const GRUPOS_EQUIPO = [
     {
         key: 'INICIAL',
         label: null,
-        secciones: ['EVALUADOR_LIDER', 'EVALUADOR_CALIDAD'],
+        secciones: ['AUDITOR_LIDER', 'AUDITOR_CALIDAD'],
         add: [],
     },
-    { key: 'EVALUADOR_TECNICO', label: 'Evaluadores Técnicos', secciones: ['EVALUADOR_TECNICO'], add: [{ seccion: 'EVALUADOR_TECNICO', label: 'Agregar', designacion: 'ET' }] },
-    { key: 'EVALUADOR_ENTRENAMIENTO', label: 'Evaluadores en entrenamiento', secciones: ['EVALUADOR_ENTRENAMIENTO'], add: [{ seccion: 'EVALUADOR_ENTRENAMIENTO', label: 'Agregar', designacion: 'EE' }] },
+    { key: 'AUDITOR_TECNICO', label: 'Auditor Técnico', secciones: ['AUDITOR_TECNICO'], add: [{ seccion: 'AUDITOR_TECNICO', label: 'Agregar', designacion: 'AT' }] },
+    { key: 'AUDITOR_ENTRENAMIENTO', label: 'Auditor en entrenamiento', secciones: ['AUDITOR_ENTRENAMIENTO'], add: [{ seccion: 'AUDITOR_ENTRENAMIENTO', label: 'Agregar', designacion: 'AE' }] },
     { key: 'OBSERVADOR', label: 'Observadores', secciones: ['OBSERVADOR'], add: [{ seccion: 'OBSERVADOR', label: 'Agregar', designacion: 'OBS' }] },
 ];
 
 const FIJAS_EQUIPO = [
-    { seccion: 'EVALUADOR_LIDER', funcion: 'Evaluador líder', nombre: '', designacion: 'EL' },
-    { seccion: 'EVALUADOR_CALIDAD', funcion: 'Evaluador de gestión de la calidad', nombre: '', designacion: 'EG' },
+    { seccion: 'AUDITOR_LIDER', funcion: 'Auditor líder', nombre: '', designacion: 'AL' },
+    { seccion: 'AUDITOR_CALIDAD', funcion: 'Auditor de gestión de la calidad', nombre: '', designacion: 'AG' },
 ];
 
 const asegurarFilasFijas = (lista: any[]) => {
@@ -108,7 +109,7 @@ const normalizarCronograma = (lista: any[]) => {
 const renumerarTestificaciones = (lista: any[]) => lista.map((t, idx) => ({ ...t, test: (idx + 1).toString() }));
 
 const normalizarEquipoEvaluador = (lista: any[]) => {
-    if (!Array.isArray(lista) || lista.length === 0) return [{ modalidad: 'IN_SITU', rol: 'Evaluador Líder', nombre: '', telefono: '', email: '', entidad: '', alcance: '' }];
+    if (!Array.isArray(lista) || lista.length === 0) return [{ modalidad: 'IN_SITU', rol: 'Auditor Líder', nombre: '', telefono: '', email: '', entidad: '', alcance: '' }];
     return lista.map((m: any) => ({
         modalidad: m?.modalidad || 'IN_SITU',
         rol: m?.rol || m?.funcion || '',
@@ -121,15 +122,15 @@ const normalizarEquipoEvaluador = (lista: any[]) => {
 };
 
 const ROLES_EVALUADOR = [
-    'Evaluador Líder',
-    'Evaluador de gestión de la calidad',
-    'Evaluador Técnico',
-    'Evaluador en entrenamiento',
+    'Auditor Líder',
+    'Auditor de gestión de la calidad',
+    'Auditor Técnico',
+    'Auditor en entrenamiento',
     'Observador',
 ];
 
 const ACTIVIDADES_EVALUACION = [
-    { grupo: 'Evaluación', opciones: [{ key: 'EVAL_REMOTA', label: 'Remota' }, { key: 'EVAL_IN_SITU', label: 'In Situ' }] },
+    { grupo: 'Evaluación', opciones: [{ key: 'EVAL_REMOTA', label: 'Remota' }, { key: 'EVAL_IN_SITU', label: 'In Situ' }, { key: 'EVAL_PARCIAL_REMOTA', label: 'Parcialmente remota' }] },
     { grupo: 'Testificación', opciones: [{ key: 'TEST_PRESENCIAL', label: 'Presencial' }, { key: 'TEST_REMOTA', label: 'Remota' }] },
 ];
 
@@ -158,8 +159,9 @@ export const AuditoriaFormPage = () => {
     const [loading, setLoading] = useState(false);
     const [personas, setPersonas] = useState<any[]>([]);
     const [laboratorios, setLaboratorios] = useState<any[]>([]);
-    const [archivo, setArchivo] = useState<File | null>(null);
-    const [archivoActual, setArchivoActual] = useState<string | null>(null);
+    // Planificación: archivos ya guardados que se conservan y los nuevos.
+    const [archivosActuales, setArchivosActuales] = useState<ArchivoPlan[]>([]);
+    const [archivosNuevos, setArchivosNuevos] = useState<File[]>([]);
 
     const [formData, setFormData] = useState({
         codigo: '',
@@ -171,6 +173,7 @@ export const AuditoriaFormPage = () => {
         objeto: '',
         alcance: '',
         responsable_id: '',
+        responsable_nombre: '',
         responsable_auditoria: '',
         adicional: false,
         motivo_adicional: '',
@@ -202,7 +205,7 @@ export const AuditoriaFormPage = () => {
     const [documentosReferenciaTexto, setDocumentosReferenciaTexto] = useState('');
     const [equipoAuditor, setEquipoAuditor] = useState<{ seccion: string; funcion: string; nombre: string; designacion: string }[]>(FIJAS_EQUIPO.map(f => ({ ...f })));
     const [equipoEvaluador, setEquipoEvaluador] = useState<{ modalidad: string; rol: string; nombre: string; telefono: string; email: string; entidad: string; alcance: string }[]>([
-        { modalidad: 'IN_SITU', rol: 'Evaluador Líder', nombre: '', telefono: '', email: '', entidad: '', alcance: '' },
+        { modalidad: 'IN_SITU', rol: 'Auditor Líder', nombre: '', telefono: '', email: '', entidad: '', alcance: '' },
     ]);
     const [cronograma, setCronograma] = useState<{ fecha: string; actividades: { hora: string; actividad: string; evaluador: string; referencia: string }[] }[]>([
         { fecha: '', actividades: [{ hora: '', actividad: '', evaluador: '', referencia: '' }] },
@@ -215,7 +218,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
     useEffect(() => {
         const cargar = async () => {
             try {
-                const resPersonas = await api.get('/personas');
+                const resPersonas = await api.get('/personas/selector');
                 setPersonas(resPersonas.data);
                 try {
                     const resLabs = await api.get('/laboratorios');
@@ -236,6 +239,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                         objeto: a.objeto || '',
                         alcance: a.alcance || '',
                         responsable_id: a.responsable_id?.toString() || '',
+                        responsable_nombre: a.responsable ? `${a.responsable.nombre} ${a.responsable.apellidos}`.trim() : (a.responsable_nombre || ''),
                         responsable_auditoria: a.responsable_auditoria || '',
                         adicional: a.adicional === true,
                         motivo_adicional: a.motivo_adicional || '',
@@ -266,7 +270,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                     setEquipoEvaluador(normalizarEquipoEvaluador(parseJson(a.equipo_auditor, [])));
                     setCronograma(normalizarCronograma(parseJson(a.cronograma, [])));
                     setTestificaciones(renumerarTestificaciones(parseJson(a.testificaciones, [])));
-                    setArchivoActual(a.archivo_planificacion || null);
+                    setArchivosActuales(archivosDeAuditoria(a));
                     const tipos = Array.isArray(a.tipo_evaluacion) ? a.tipo_evaluacion : [];
                     const tieneVigilancia = tipos.some((t: any) => String(t).startsWith('Vigilancia N°'));
                     setTiposSeleccion([
@@ -275,9 +279,6 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                     ]);
                     setVigilanciaNro((tipos.find((t: any) => String(t).startsWith('Vigilancia N°')) || '').toString().replace('Vigilancia N°', '').trim());
                     setActividadesSeleccion((a.actividades_evaluacion || '').split(',').map((s: string) => s.trim()).filter(Boolean));
-                } else {
-                    const resCodigo = await api.get('/calidad/auditorias/siguiente-codigo');
-                    setFormData(prev => ({ ...prev, codigo: resCodigo.data }));
                 }
             } catch (error) {
                 console.error('Error cargando datos', error);
@@ -309,14 +310,24 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
         }));
     };
 
-    const handleResponsableChange = (e: any) => {
-        const value = e.target.value;
-        const persona = personas.find(p => p.id === Number(value));
+    const nombreCompleto = (p: any) => `${p?.nombre || ''} ${p?.apellidos || ''}`.trim();
+
+    // El responsable puede ser una persona del sistema (se guarda su id y su
+    // puesto) o alguien externo (solo el nombre y la designación escritos).
+    const handleResponsableChange = (nombre: string) => {
+        const persona = nombre.trim() ? personas.find(p => nombreCompleto(p) === nombre.trim()) : null;
         const puestos = persona?.puestos?.filter((p: any) => p.activo)?.map((p: any) => p.puesto?.nombre).filter(Boolean) || [];
-        setFormData(prev => ({ ...prev, responsable_id: value, responsable_auditoria: puestos.join(', ') }));
+        setFormData(prev => ({
+            ...prev,
+            responsable_nombre: nombre,
+            responsable_id: persona ? String(persona.id) : '',
+            // Si antes había una persona del sistema, su puesto ya no aplica.
+            responsable_auditoria: persona ? puestos.join(', ') : prev.responsable_id ? '' : prev.responsable_auditoria,
+        }));
     };
 
-    const nombreCompleto = (p: any) => `${p?.nombre || ''} ${p?.apellidos || ''}`.trim();
+    const opcionesPersonas = (lista: any[]) => lista.map(p => ({ value: nombreCompleto(p), label: nombreCompleto(p) }));
+    const sinEspacios = (lista: any[]) => lista.map(m => ({ ...m, nombre: (m.nombre || '').trim() }));
     const personasCandidatas = personas.filter(p => p.id !== Number(formData.responsable_id));
 
     // Excluye de cada lista a las personas ya elegidas en OTRA función del equipo
@@ -346,6 +357,16 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
         })
         .filter(Boolean) as string[];
 
+    const totalArchivos = archivosActuales.length + archivosNuevos.length;
+    const agregarArchivos = async (lista: FileList | null) => {
+        const elegidos = Array.from(lista || []);
+        if (totalArchivos + elegidos.length > MAX_ARCHIVOS) {
+            await alert({ message: `La planificación admite hasta ${MAX_ARCHIVOS} archivos.` });
+            return;
+        }
+        setArchivosNuevos([...archivosNuevos, ...elegidos]);
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (formData.adicional && !formData.motivo_adicional) {
@@ -355,7 +376,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
         setLoading(true);
         try {
             const fd = new FormData();
-            if (id) fd.append('codigo', formData.codigo);
+            fd.append('codigo', formData.codigo.trim());
             fd.append('tipo', formData.tipo);
             // El estado NO se envía: la auditoría nace en PLANIFICADA y los
             // cambios posteriores pasan por la máquina de estados del backend.
@@ -390,22 +411,26 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                 fd.append('localizaciones_evaluacion', formData.localizaciones_evaluacion);
                 fd.append('idioma_evaluacion', formData.idioma_evaluacion);
                 if (formData.fecha_elaboracion) fd.append('fecha_elaboracion', formData.fecha_elaboracion);
-                fd.append('elaborado_por', formData.elaborado_por);
-                fd.append('equipo_auditor', JSON.stringify(equipoEvaluador));
+                fd.append('elaborado_por', formData.elaborado_por.trim());
+                fd.append('equipo_auditor', JSON.stringify(sinEspacios(equipoEvaluador)));
             } else {
                 if (formData.descripcion) fd.append('descripcion', formData.descripcion);
                 if (formData.objeto) fd.append('objeto', formData.objeto);
                 if (formData.alcance) fd.append('alcance', formData.alcance);
-                if (formData.responsable_id) fd.append('responsable_id', parseInt(formData.responsable_id).toString());
-                if (formData.responsable_auditoria) fd.append('responsable_auditoria', formData.responsable_auditoria);
-                fd.append('equipo_auditor', JSON.stringify(equipoAuditor));
+                // Vacíos incluidos: al cambiar entre persona del sistema y externa
+                // hay que limpiar el dato anterior.
+                fd.append('responsable_id', formData.responsable_id);
+                fd.append('responsable_nombre', formData.responsable_id ? '' : formData.responsable_nombre.trim());
+                fd.append('responsable_auditoria', formData.responsable_auditoria);
+                fd.append('equipo_auditor', JSON.stringify(sinEspacios(equipoAuditor)));
                 // Auditoría adicional (MC22 22.5.2): solo internas. El motivo es
                 // obligatorio y lo valida también el backend.
                 fd.append('adicional', formData.adicional ? 'true' : 'false');
                 if (formData.adicional && formData.motivo_adicional) fd.append('motivo_adicional', formData.motivo_adicional);
                 if (formData.adicional && formData.detalle_adicional) fd.append('detalle_adicional', formData.detalle_adicional);
             }
-            if (archivo) fd.append('archivo_planificacion', archivo);
+            if (id) fd.append('archivos_conservados', JSON.stringify(archivosActuales.map(a => a.archivo)));
+            archivosNuevos.forEach(f => fd.append('archivo_planificacion', f));
 
             const config = { headers: { 'Content-Type': 'multipart/form-data' } };
             if (id) {
@@ -444,8 +469,8 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                     <div className={seccionCls}>{esExterna ? 'RESUMEN GENERAL' : 'DATOS GENERALES'}</div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border border-t-0 border-gray-300 rounded-b p-4">
                         <div className="flex flex-col gap-1.5">
-                            <label className="text-sm font-medium text-gray-700">Código</label>
-                            <input type="text" name="codigo" readOnly value={formData.codigo} className={`${inputCls} bg-gray-100 text-gray-700 cursor-not-allowed`} placeholder="Se genera automáticamente" />
+                            <label className="text-sm font-medium text-gray-700">Código *</label>
+                            <input type="text" name="codigo" value={formData.codigo} onChange={handleChange} maxLength={50} required className={inputCls} placeholder="Ej.: 26 000001" />
                         </div>
                         <div className="flex flex-col gap-1.5">
                             <label className="text-sm font-medium text-gray-700">Tipo</label>
@@ -677,16 +702,19 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border border-t-0 border-gray-300 rounded-b p-4">
                         <div className="flex flex-col gap-1.5">
                             <label className="text-sm font-medium text-gray-700">Responsable <span className="text-red-500">*</span></label>
-                            <select name="responsable_id" required value={formData.responsable_id} onChange={handleResponsableChange} className={`${inputCls} bg-white`}>
-                                <option value="">Seleccione un responsable...</option>
-                                {personas.map(p => (
-                                    <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                ))}
-                            </select>
+                            <SelectBuscable
+                                required
+                                permitirTextoLibre
+                                value={formData.responsable_nombre}
+                                onChange={handleResponsableChange}
+                                options={opcionesPersonas(personas)}
+                                placeholder="Busque o escriba el nombre..."
+                                className={`${inputCls} bg-white`}
+                            />
                         </div>
                         <div className="flex flex-col gap-1.5">
                             <label className="text-sm font-medium text-gray-700">Designación del responsable</label>
-                            <input type="text" name="responsable_auditoria" readOnly value={formData.responsable_auditoria} className={`${inputCls} bg-gray-100 text-gray-700 cursor-not-allowed`} placeholder="Se llena con el puesto de la persona" />
+                            <input type="text" name="responsable_auditoria" readOnly={!!formData.responsable_id} onChange={handleChange} value={formData.responsable_auditoria} className={`${inputCls} ${formData.responsable_id ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : ''}`} placeholder="Puesto de la persona (escríbalo si es externa)" />
                         </div>
                     </div>
                 </div>
@@ -695,7 +723,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                 {/* Equipo Evaluador — Auditoría externa (SAE) */}
                 {esExterna && (
                 <div>
-                    <div className={seccionCls}>3. EQUIPO EVALUADOR</div>
+                    <div className={seccionCls}>3. EQUIPO AUDITOR</div>
                     {conflictosIndependencia.length > 0 && (
                         <div className="border border-t-0 border-red-300 bg-red-50 text-red-700 text-sm px-3 py-2 flex flex-col gap-1">
                             {conflictosIndependencia.map((c, i) => <span key={i}>• {c}</span>)}
@@ -719,12 +747,12 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                         <div className="col-span-8 flex items-center">{mod.label.toUpperCase()}</div>
                                         <div className="col-span-4 text-right">
                                             <button type="button" onClick={() => setEquipoEvaluador([...equipoEvaluador, { modalidad: mod.value, rol: '', nombre: '', telefono: '', email: '', entidad: '', alcance: '' }])} className="text-xs text-blue-600 hover:text-blue-800 font-medium">
-                                                <Plus className="w-3 h-3 inline mr-1" />Agregar evaluador {mod.label}
+                                                <Plus className="w-3 h-3 inline mr-1" />Agregar auditor {mod.label}
                                             </button>
                                         </div>
                                     </div>
                                     {filas.length === 0 && (
-                                        <div className="px-3 py-2 text-sm text-gray-400 border-b border-gray-200">Sin evaluadores {mod.label.toLowerCase()}</div>
+                                        <div className="px-3 py-2 text-sm text-gray-400 border-b border-gray-200">Sin auditor {mod.label.toLowerCase()}</div>
                                     )}
                                     {filas.map(m => {
                                         const idx = equipoEvaluador.findIndex(x => x === m);
@@ -747,11 +775,18 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                                     </datalist>
                                                 </div>
                                                 <div className="col-span-2 p-1">
-                                                    <input type="text" value={m.nombre} onChange={e => {
-                                                        const copy = [...equipoEvaluador];
-                                                        copy[idx].nombre = e.target.value;
-                                                        setEquipoEvaluador(copy);
-                                                    }} className={inputCls} placeholder="Nombre de la persona" />
+                                                    <SelectBuscable
+                                                        permitirTextoLibre
+                                                        value={m.nombre}
+                                                        onChange={v => {
+                                                            const copy = [...equipoEvaluador];
+                                                            copy[idx].nombre = v;
+                                                            setEquipoEvaluador(copy);
+                                                        }}
+                                                        options={opcionesPersonas(personas)}
+                                                        placeholder="Nombre de la persona"
+                                                        className={inputCls}
+                                                    />
                                                 </div>
                                                 <div className="col-span-1 p-1">
                                                     <input type="text" value={m.telefono} onChange={e => {
@@ -825,24 +860,24 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                                 {FIJAS_EQUIPO.map(fija => {
                                                     const idx = equipoAuditor.findIndex(m => m.seccion === fija.seccion);
                                                     const row = idx >= 0 ? equipoAuditor[idx] : fija;
-                                                    const personaSel = row.nombre ? personas.find(p => `${p.nombre} ${p.apellidos}` === row.nombre) : null;
                                                     return (
                                                         <Fragment key={fija.seccion}>
                                                             <div className="md:col-span-4 border border-gray-300 rounded-md bg-gray-100 px-3 py-2 flex items-center text-sm font-medium text-gray-700">{fija.funcion}</div>
                                                             <div className="md:col-span-4">
-                                                                <select value={personaSel?.id || ''} onChange={e => {
-                                                                    const p = personas.find(x => x.id === Number(e.target.value));
-                                                                    const c = [...equipoAuditor];
-                                                                    const i = idx >= 0 ? idx : c.length;
-                                                                    if (idx < 0) c.push({ ...fija });
-                                                                    c[i] = { ...c[i], nombre: p ? `${p.nombre} ${p.apellidos}` : '' };
-                                                                    setEquipoAuditor(c);
-                                                                }} className={`${inputCls} bg-white`}>
-                                                                    <option value="">Seleccione la persona...</option>
-                                                                    {personasDisponiblesPara(row.nombre || '').map(p => (
-                                                                        <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                                                    ))}
-                                                                </select>
+                                                                <SelectBuscable
+                                                                    permitirTextoLibre
+                                                                    value={row.nombre || ''}
+                                                                    onChange={v => {
+                                                                        const c = [...equipoAuditor];
+                                                                        const i = idx >= 0 ? idx : c.length;
+                                                                        if (idx < 0) c.push({ ...fija });
+                                                                        c[i] = { ...c[i], nombre: v };
+                                                                        setEquipoAuditor(c);
+                                                                    }}
+                                                                    options={opcionesPersonas(personasDisponiblesPara(row.nombre || ''))}
+                                                                    placeholder="Busque o escriba el nombre..."
+                                                                    className={`${inputCls} bg-white`}
+                                                                />
                                                             </div>
                                                             <div className="md:col-span-3 border border-gray-300 rounded-md bg-gray-100 px-3 py-2 flex items-center justify-center text-sm font-semibold text-gray-600">{fija.designacion}</div>
                                                             <div className="md:col-span-1"></div>
@@ -854,32 +889,35 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                     ) : (
                                         filas.map(m => {
                                             const idx = equipoAuditor.findIndex(x => x === m);
-                                            const personaSel = m.nombre ? personas.find(p => `${p.nombre} ${p.apellidos}` === m.nombre) : null;
                                             return (
                                                 <div key={idx} className="grid grid-cols-1 md:grid-cols-12 border-b border-gray-200 last:border-b-0 gap-2 p-2 md:gap-0 md:p-0">
                                                     <div className="col-span-4 p-1">
                                                         <select value={m.funcion} onChange={e => { const c = [...equipoAuditor]; c[idx].funcion = e.target.value; setEquipoAuditor(c); }} className={`${inputCls} bg-white`}>
-                                                            <option value="">Seleccione el laboratorio...</option>
+                                                            <option value="">{m.seccion === 'AUDITOR_ENTRENAMIENTO' ? 'Seleccione el área...' : 'Seleccione el laboratorio...'}</option>
+                                                            {m.seccion === 'AUDITOR_ENTRENAMIENTO' && (
+                                                                <option value="Gestión de Calidad">Gestión de Calidad</option>
+                                                            )}
                                                             {laboratorios.map(l => (
                                                                 <option key={l.id} value={l.nombre}>{l.nombre}</option>
                                                             ))}
                                                         </select>
                                                     </div>
                                                     <div className="col-span-4 p-1">
-                                                        <select value={personaSel?.id || ''} onChange={e => {
-                                                            const p = personas.find(x => x.id === Number(e.target.value));
-                                                            const c = [...equipoAuditor];
-                                                            c[idx].nombre = p ? `${p.nombre} ${p.apellidos}` : '';
-                                                            setEquipoAuditor(c);
-                                                        }} className={`${inputCls} bg-white`}>
-                                                            <option value="">Seleccione la persona...</option>
-                                                            {personasDisponiblesPara(m.nombre || '').map(p => (
-                                                                <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                                            ))}
-                                                        </select>
+                                                        <SelectBuscable
+                                                            permitirTextoLibre
+                                                            value={m.nombre || ''}
+                                                            onChange={v => {
+                                                                const c = [...equipoAuditor];
+                                                                c[idx].nombre = v;
+                                                                setEquipoAuditor(c);
+                                                            }}
+                                                            options={opcionesPersonas(personasDisponiblesPara(m.nombre || ''))}
+                                                            placeholder="Busque o escriba el nombre..."
+                                                            className={`${inputCls} bg-white`}
+                                                        />
                                                     </div>
                                                     <div className="col-span-3 p-1">
-                                                        <input type="text" value={m.designacion} onChange={e => { const c = [...equipoAuditor]; c[idx].designacion = e.target.value; setEquipoAuditor(c); }} className={inputCls} placeholder="ET / EE / OBS" />
+                                                        <input type="text" value={m.designacion} onChange={e => { const c = [...equipoAuditor]; c[idx].designacion = e.target.value; setEquipoAuditor(c); }} className={inputCls} placeholder="AT / AE / OBS" />
                                                     </div>
                                                     <div className="col-span-1 p-1 flex items-center justify-center">
                                                         <button type="button" onClick={() => setEquipoAuditor(equipoAuditor.filter((_, i) => i !== idx))} className="text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
@@ -892,8 +930,8 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                         <div className="flex flex-wrap gap-3 px-2 py-1.5 bg-gray-50 border-b border-gray-200 last:border-b-0">
                                             {grupo.add.map(b => (
                                                 <button key={b.seccion} type="button" onClick={() => {
-                                                    const designacion = b.seccion === 'EVALUADOR_TECNICO'
-                                                        ? `ET${equipoAuditor.filter(m => m.seccion === 'EVALUADOR_TECNICO').length + 1}`
+                                                    const designacion = b.seccion === 'AUDITOR_TECNICO'
+                                                        ? `AT${equipoAuditor.filter(m => m.seccion === 'AUDITOR_TECNICO').length + 1}`
                                                         : b.designacion;
                                                     setEquipoAuditor([...equipoAuditor, { seccion: b.seccion, funcion: '', nombre: '', designacion }]);
                                                 }} className="text-xs text-blue-600 hover:text-blue-800 font-medium">
@@ -918,7 +956,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                             <div className="col-span-3 px-3 py-2">Método de ensayo / medida</div>
                             <div className="col-span-3 px-3 py-2">Técnica / Magnitud</div>
                             <div className="col-span-3 px-3 py-2">Matriz / Instrumento de medida</div>
-                            <div className="col-span-1 px-3 py-2">Evaluador / Experto</div>
+                            <div className="col-span-1 px-3 py-2">Auditor / Experto</div>
                             <div className="col-span-1 px-3 py-2 text-center"></div>
                         </div>
                         {testificaciones.map((t, i) => (
@@ -936,7 +974,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                     <input type="text" value={t.muestra} onChange={e => { const copy = [...testificaciones]; copy[i].muestra = e.target.value; setTestificaciones(copy); }} className={inputCls} placeholder="Cronómetro" />
                                 </div>
                                 <div className="col-span-1 p-1">
-                                    <input type="text" value={t.evaluador} onChange={e => { const copy = [...testificaciones]; copy[i].evaluador = e.target.value; setTestificaciones(copy); }} className={inputCls} placeholder="ET1" />
+                                    <input type="text" value={t.evaluador} onChange={e => { const copy = [...testificaciones]; copy[i].evaluador = e.target.value; setTestificaciones(copy); }} className={inputCls} placeholder="AT1" />
                                 </div>
                                 <div className="col-span-1 p-1 flex items-center justify-center">
                                     <button type="button" onClick={() => setTestificaciones(renumerarTestificaciones(testificaciones.filter((_, idx) => idx !== i)))} className="text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
@@ -958,7 +996,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                         <div className="hidden md:grid grid-cols-12 bg-gray-100 border-b border-gray-300 text-xs font-bold text-gray-700">
                             <div className="col-span-3 px-3 py-2">Fecha/Hora</div>
                             <div className="col-span-3 px-3 py-2">Función o actividad a evaluar</div>
-                            <div className="col-span-3 px-3 py-2">Evaluador</div>
+                            <div className="col-span-3 px-3 py-2">Auditor</div>
                             <div className="col-span-3 px-3 py-2">Referencia normativa</div>
                         </div>
                         {cronograma.map((g, gi) => (
@@ -1002,7 +1040,7 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                                                 const copy = [...cronograma];
                                                 copy[gi].actividades[ai].evaluador = e.target.value;
                                                 setCronograma(copy);
-                                            }} rows={1} className={textareaCls} placeholder="EL, EG, ET..." />
+                                            }} rows={1} className={textareaCls} placeholder="AL, AG, AT..." />
                                         </div>
                                         <div className="col-span-3 p-1 flex gap-1 items-center">
                                             <AutoGrowTextarea value={a.referencia} onChange={e => {
@@ -1056,7 +1094,14 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                             </div>
                             <div className="flex flex-col gap-1.5">
                                 <label className="text-sm font-medium text-gray-700">Elaborado por</label>
-                                <input type="text" name="elaborado_por" value={formData.elaborado_por} onChange={handleChange} className={inputCls} placeholder="Ej: Israel Carrión" />
+                                <SelectBuscable
+                                    permitirTextoLibre
+                                    value={formData.elaborado_por}
+                                    onChange={v => setFormData(prev => ({ ...prev, elaborado_por: v }))}
+                                    options={opcionesPersonas(personas)}
+                                    placeholder="Busque o escriba el nombre..."
+                                    className={inputCls}
+                                />
                             </div>
                         </div>
                     </div>
@@ -1066,17 +1111,15 @@ const motivoAdicionalActual = MOTIVOS_AUDITORIA_ADICIONAL.find(m => m.value === 
                 <div>
                     <div className={seccionCls}>PLANIFICACIÓN</div>
                     <div className="border border-t-0 border-gray-300 rounded-b p-4">
-                        <div className="flex items-center gap-3">
-                            <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
-                                <Upload className="w-4 h-4" />
-                                {archivo ? archivo.name : 'Seleccionar archivo'}
-                                <input type="file" accept=".pdf,.doc,.docx,.xlsx,.xls" className="hidden" onChange={e => setArchivo(e.target.files?.[0] || null)} />
-                            </label>
-                            {archivo && (
-                                <button type="button" onClick={() => setArchivo(null)} className="text-xs text-red-600 hover:text-red-800">Quitar</button>
-                            )}
-                            {!archivo && archivoActual && (
-                                <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                        <div className="flex flex-col items-start gap-2 text-sm">
+                            <ListaArchivosPlan archivos={archivosActuales} onQuitar={n => setArchivosActuales(archivosActuales.filter((_, i) => i !== n))} />
+                            <ListaPendientes archivos={archivosNuevos} onQuitar={n => setArchivosNuevos(archivosNuevos.filter((_, i) => i !== n))} />
+                            {totalArchivos < MAX_ARCHIVOS && (
+                                <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
+                                    <Upload className="w-4 h-4" />
+                                    Seleccionar archivos ({totalArchivos}/{MAX_ARCHIVOS})
+                                    <input type="file" multiple accept=".pdf,.doc,.docx,.xlsx,.xls" className="hidden" onChange={e => { agregarArchivos(e.target.files); e.target.value = ''; }} />
+                                </label>
                             )}
                         </div>
                     </div>

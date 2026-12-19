@@ -6,9 +6,10 @@ import { Button } from '../../../shared/components/atoms/button';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { PROCESOS } from './procesos';
+import { LaboratorioProceso, PROCESOS, TIPO_RIESGO_ENSAYO_APTITUD } from './procesos';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const TRATAMIENTOS = [
     { value: 'EVITAR', label: 'Evitar' },
     { value: 'REDUCIR', label: 'Reducir' },
@@ -47,10 +48,9 @@ const RespSection = ({ title, items, personas, onChange, onAdd, onRemove }: {
             <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-2 p-2 bg-gray-50 rounded-md border border-gray-200">
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-gray-500">Nombre</label>
-                    <select
+                    <SelectBuscable
                         value={r.nombre || ''}
-                        onChange={e => {
-                            const fullName = e.target.value;
+                        onChange={fullName => {
                             if (!fullName) {
                                 onChange(idx, 'nombre', '');
                                 onChange(idx, 'cargo', '');
@@ -64,13 +64,10 @@ const RespSection = ({ title, items, personas, onChange, onAdd, onRemove }: {
                                 onChange(idx, 'cargo', cargo);
                             }
                         }}
+                        options={personas.map(p => ({ value: `${p.nombre} ${p.apellidos}`, label: `${p.nombre} ${p.apellidos}` }))}
+                        placeholder="Escriba para buscar a la persona..."
                         className={inputCls}
-                    >
-                        <option value="">— Seleccionar persona —</option>
-                        {personas.map(p => (
-                            <option key={p.id} value={`${p.nombre} ${p.apellidos}`}>{p.nombre} {p.apellidos}</option>
-                        ))}
-                    </select>
+                        />
                 </div>
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-gray-500">Cargo</label>
@@ -191,7 +188,7 @@ export const RiesgoFormPage = () => {
     }, [id]);
 
     useEffect(() => {
-        api.get('/personas').then(r => setPersonas(r.data)).catch(() => {});
+        api.get('/personas/selector').then(r => setPersonas(r.data)).catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -205,6 +202,26 @@ export const RiesgoFormPage = () => {
         const { name, value } = e.target;
         setForm(prev => ({ ...prev, [name]: value }));
     };
+
+    // El proceso depende del tipo (procesos o laboratorios): al cambiar de uno
+    // a otro se borra, para no dejar guardado un valor de la otra lista.
+    const handleTipoChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const tipo = e.target.value;
+        setForm(prev => ({
+            ...prev,
+            tipo,
+            proceso: (tipo === TIPO_RIESGO_ENSAYO_APTITUD) === (prev.tipo === TIPO_RIESGO_ENSAYO_APTITUD) ? prev.proceso : '',
+        }));
+    };
+
+    const [laboratorios, setLaboratorios] = useState<LaboratorioProceso[]>([]);
+    useEffect(() => {
+        api.get('/calidad/riesgos/laboratorios').then(r => setLaboratorios(r.data)).catch(() => {});
+    }, []);
+    const esEnsayoAptitud = form.tipo === TIPO_RIESGO_ENSAYO_APTITUD;
+    const opcionesProceso = esEnsayoAptitud
+        ? laboratorios.map(l => ({ value: l.nombre, label: l.nombre }))
+        : PROCESOS;
 
     const makeRespHandlers = (setter: React.Dispatch<React.SetStateAction<ResponsableRow[]>>) => ({
         onChange: (idx: number, field: keyof ResponsableRow, value: string) =>
@@ -296,16 +313,19 @@ export const RiesgoFormPage = () => {
                 <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-gray-700">Tipo <span className="text-red-500">*</span></label>
-                        <select name="tipo" value={form.tipo} onChange={handleChange} className={`${inputCls} bg-white`}>
+                        <select name="tipo" value={form.tipo} onChange={handleTipoChange} className={`${inputCls} bg-white`}>
                             <option value="RIESGO">Riesgo</option>
                             <option value="OPORTUNIDAD">Oportunidad</option>
+                            <option value="RIESGO_ENSAYO_APTITUD">Riesgos de ensayo de aptitud</option>
                         </select>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                        <label className="text-sm font-medium text-gray-700">Proceso (Cadena de Valor) <span className="text-red-500">*</span></label>
+                        <label className="text-sm font-medium text-gray-700">{esEnsayoAptitud ? 'Proceso (Laboratorio)' : 'Proceso (Cadena de Valor)'} <span className="text-red-500">*</span></label>
                         <select name="proceso" required value={form.proceso} onChange={handleChange} className={`${inputCls} bg-white`}>
-                            <option value="">Seleccione el proceso...</option>
-                            {PROCESOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                            <option value="">{esEnsayoAptitud ? 'Seleccione el laboratorio...' : 'Seleccione el proceso...'}</option>
+                            {opcionesProceso.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                            {/* Un valor guardado que ya no está en la lista (laboratorio renombrado) se conserva. */}
+                            {form.proceso && !opcionesProceso.some(p => p.value === form.proceso) && <option value={form.proceso}>{form.proceso}</option>}
                         </select>
                     </div>
                     <div className="flex flex-col gap-1.5 md:col-span-2">
@@ -411,15 +431,12 @@ export const RiesgoFormPage = () => {
                             </div>
                             <div className="flex flex-col gap-1.5">
                                 <label className="text-sm font-medium text-gray-700">Cerrada por</label>
-                                <select value={cerradaPorId} onChange={e => {
-                                  const pid = Number(e.target.value);
+                                <SelectBuscable value={cerradaPorId === '' ? '' : String(cerradaPorId)} onChange={v => {
+                                  const pid = Number(v);
                                   if (!pid) { setCerradaPorId(''); setForm(prev => ({ ...prev, cerrada_por: '' })); return; }
                                   const p = personas.find(x => x.id === pid);
                                   if (p) { setCerradaPorId(pid); setForm(prev => ({ ...prev, cerrada_por: `${p.nombre} ${p.apellidos}` })); }
-                                }} className={`${inputCls} bg-white`}>
-                                  <option value="">— Seleccionar persona —</option>
-                                  {personas.map(p => <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>)}
-                                </select>
+                                }} options={personas.map(p => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos}` }))} placeholder="Escriba para buscar a la persona..." className={`${inputCls} bg-white`} />
                             </div>
                             <div className="md:col-span-2">
                                 <RespSection title="Responsables de Seguimiento" items={respSeguimiento} personas={personas} {...makeRespHandlers(setRespSeguimiento)} />

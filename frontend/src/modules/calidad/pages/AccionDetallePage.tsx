@@ -21,6 +21,7 @@ import {
 import { formatearFecha } from './trabajosNoConformes';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const inputCls = 'w-full border border-gray-300 rounded-md px-3 py-2 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-blue-500';
 const labelCls = 'text-sm font-medium text-gray-700';
 
@@ -48,7 +49,7 @@ export const AccionDetallePage = () => {
     const [personas, setPersonas] = useState<any[]>([]);
 
     useEffect(() => {
-        api.get('/personas').then((r) => setPersonas(Array.isArray(r.data) ? ordenarPersonas(r.data) : [])).catch(() => {});
+        api.get('/personas/selector').then((r) => setPersonas(Array.isArray(r.data) ? ordenarPersonas(r.data) : [])).catch(() => {});
     }, []);
 
     const puedeEditar = tienePermiso('Gestion de Calidad', 4);
@@ -215,12 +216,7 @@ export const AccionDetallePage = () => {
                             </div>
                             <div className="flex flex-col gap-1.5">
                                 <label className={labelCls}>Responsable</label>
-                                <select name="responsable_id" value={form.responsable_id} onChange={handleChange} className={`${inputCls} bg-white`}>
-                                    <option value="">— Sin asignar —</option>
-                                    {personas.map((p) => (
-                                        <option key={p.id} value={p.id}>{etiquetaPersonaOrdenada(p)}</option>
-                                    ))}
-                                </select>
+                                <SelectBuscable value={String(form.responsable_id ?? '')} onChange={v => handleChange({ target: { name: 'responsable_id', value: v } } as any)} options={personas.map((p) => ({ value: String(p.id), label: etiquetaPersonaOrdenada(p) }))} textoVacio="— Sin asignar —" placeholder="Escriba para buscar al responsable..." className={`${inputCls} bg-white`} />
                             </div>
                             <div className="flex flex-col gap-1.5">
                                 <label className={labelCls}>Fecha límite</label>

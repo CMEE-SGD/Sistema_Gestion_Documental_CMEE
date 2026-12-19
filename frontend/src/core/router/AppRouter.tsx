@@ -129,10 +129,16 @@ import { InventarioLayout } from '../../modules/inventario/InventarioLayout';
 import ProductosPage from '../../modules/inventario/pages/ProductosPage';
 import DetalleProductoPage from '../../modules/inventario/pages/DetalleProductoPage';
 import MovimientosPage from '../../modules/inventario/pages/MovimientosPage';
+import ActasPage from '../../modules/inventario/pages/ActasPage';
+import DetalleActaPage from '../../modules/inventario/pages/DetalleActaPage';
+import BienesPage from '../../modules/inventario/pages/BienesPage';
+import DetallePrestamoPage from '../../modules/inventario/pages/DetallePrestamoPage';
 
 // --- PÚBLICO (sin sesión) ---
 import VerificarCertificadoPage from '../../modules/publico/pages/VerificarCertificadoPage';
 import VerificarDocumentoPage from '../../modules/publico/pages/VerificarDocumentoPage';
+import FirmarActaPublicaPage from '../../modules/publico/pages/FirmarActaPublicaPage';
+import VerificarActaPage from '../../modules/publico/pages/VerificarActaPage';
 
 const AppContenido = () => {
   useInactividad();
@@ -145,6 +151,8 @@ const AppContenido = () => {
         <Route path="/espera" element={<AccesoPendientePage />} />
         <Route path="/verificar/:codigo" element={<VerificarCertificadoPage />} />
         <Route path="/verificar-documento/:codigo" element={<VerificarDocumentoPage />} />
+        <Route path="/firmar-acta/:token" element={<FirmarActaPublicaPage />} />
+        <Route path="/verificar-acta/:codigo" element={<VerificarActaPage />} />
 
         {/* Rutas privadas: RutaProtegida valida sesión real (incluyendo al
             volver de la caché del navegador con Atrás/Adelante) antes de
@@ -288,6 +296,10 @@ const AppContenido = () => {
           <Route path="productos" element={<ProductosPage />} />
           <Route path="productos/:id" element={<DetalleProductoPage />} />
           <Route path="movimientos" element={<MovimientosPage />} />
+          <Route path="actas" element={<ActasPage />} />
+          <Route path="actas/:id" element={<DetalleActaPage />} />
+          <Route path="bienes" element={<BienesPage />} />
+          <Route path="prestamos/:id" element={<DetallePrestamoPage />} />
         </Route>
         </Route>
 

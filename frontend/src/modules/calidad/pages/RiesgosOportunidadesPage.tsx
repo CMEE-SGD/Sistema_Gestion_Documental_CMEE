@@ -7,7 +7,7 @@ import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { tienePermiso } from '../../../shared/utils/auth';
 import { encodeId } from '../../../shared/utils/ids';
-import { nombreProceso, PROCESOS } from './procesos';
+import { LaboratorioProceso, nombreProceso, PROCESOS, TIPO_RIESGO_ENSAYO_APTITUD } from './procesos';
 
 const condicionStyles: Record<string, string> = {
     ALTO: 'bg-red-100 text-red-700',
@@ -24,6 +24,10 @@ export const RiesgosOportunidadesPage = () => {
     const [busqueda, setBusqueda] = useState('');
     const [filtroTipo, setFiltroTipo] = useState<string>('todos');
     const [filtroProceso, setFiltroProceso] = useState<string>('');
+    const [laboratorios, setLaboratorios] = useState<LaboratorioProceso[]>([]);
+    useEffect(() => {
+        api.get('/calidad/riesgos/laboratorios').then(r => setLaboratorios(r.data)).catch(() => {});
+    }, []);
 
     const puedeCrear = tienePermiso('Gestion de Calidad', 5);
     const puedeEditar = tienePermiso('Gestion de Calidad', 4);
@@ -84,7 +88,14 @@ export const RiesgosOportunidadesPage = () => {
                 </div>
                 <select value={filtroProceso} onChange={e => setFiltroProceso(e.target.value)} className="text-sm border border-gray-200 rounded-lg px-3 py-2.5 bg-white outline-none focus:ring-2 focus:ring-blue-500 min-w-[240px] shadow-sm">
                     <option value="">Todos los procesos</option>
-                    {PROCESOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                    <optgroup label="Procesos">
+                        {PROCESOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                    </optgroup>
+                    {laboratorios.length > 0 && (
+                        <optgroup label="Laboratorios">
+                            {laboratorios.map(l => <option key={l.id} value={l.nombre}>{l.nombre}</option>)}
+                        </optgroup>
+                    )}
                 </select>
                 <div className="flex bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                     <button onClick={() => setFiltroTipo('todos')} className={`px-4 py-2.5 text-sm font-semibold transition-colors ${filtroTipo === 'todos' ? 'bg-gray-800 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
@@ -95,6 +106,9 @@ export const RiesgosOportunidadesPage = () => {
                     </button>
                     <button onClick={() => setFiltroTipo('OPORTUNIDAD')} className={`px-4 py-2.5 text-sm font-semibold transition-colors border-l border-gray-200 ${filtroTipo === 'OPORTUNIDAD' ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
                         Oportunidades <span className="ml-1 opacity-70">({items.filter(i => i.tipo === 'OPORTUNIDAD').length})</span>
+                    </button>
+                    <button onClick={() => setFiltroTipo(TIPO_RIESGO_ENSAYO_APTITUD)} className={`px-4 py-2.5 text-sm font-semibold transition-colors border-l border-gray-200 ${filtroTipo === TIPO_RIESGO_ENSAYO_APTITUD ? 'bg-amber-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+                        Ensayo de aptitud <span className="ml-1 opacity-70">({items.filter(i => i.tipo === TIPO_RIESGO_ENSAYO_APTITUD).length})</span>
                     </button>
                 </div>
             </div>

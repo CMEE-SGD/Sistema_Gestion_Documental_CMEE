@@ -1,4 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
+import { ListaArchivosPlan, archivosDeAuditoria } from '../components/ArchivosPlanAccion';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Edit3, Eye, CircleCheck, CircleX, History, Lock, PlayCircle, RotateCcw, Undo2 } from 'lucide-react';
 import api from '../../../core/api/axios';
@@ -7,14 +8,13 @@ import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { tienePermiso } from '../../../shared/utils/auth';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 import { nombreMotivoAdicional } from './auditorias';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 const GRUPOS_EQUIPO = [
-    { label: null, secciones: ['EVALUADOR_LIDER', 'EVALUADOR_CALIDAD'] },
-    { label: 'Evaluadores Técnicos', secciones: ['EVALUADOR_TECNICO'] },
-    { label: 'Evaluadores en entrenamiento', secciones: ['EVALUADOR_ENTRENAMIENTO'] },
+    { label: null, secciones: ['AUDITOR_LIDER', 'AUDITOR_CALIDAD'] },
+    { label: 'Auditores Técnicos', secciones: ['AUDITOR_TECNICO'] },
+    { label: 'Auditor en entrenamiento', secciones: ['AUDITOR_ENTRENAMIENTO'] },
     { label: 'Observadores', secciones: ['OBSERVADOR'] },
 ];
 
@@ -208,8 +208,8 @@ export const AuditoriaDetallePage = () => {
                             <p className="text-gray-600 text-sm mb-3">{auditoria.alcance}</p>
                         )}
                         <div className="flex gap-6 text-sm text-gray-500">
-                            {auditoria.responsable ? (
-                                <span><strong>Responsable:</strong> {[auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}{auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}</span>
+                            {auditoria.responsable || auditoria.responsable_nombre ? (
+                                <span><strong>Responsable:</strong> {auditoria.responsable_nombre || [auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}{auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}</span>
                             ) : esExterna ? (
                                 <span><strong>Persona de contacto:</strong> {auditoria.persona_contacto || '-'}</span>
                             ) : null}
@@ -220,9 +220,10 @@ export const AuditoriaDetallePage = () => {
                         {auditoria.observaciones && (
                             <p className="text-sm text-gray-500 mt-3"><strong>Observaciones:</strong> {auditoria.observaciones}</p>
                         )}
-                        {auditoria.archivo_planificacion && (
-                            <div className="mt-3">
-                                <a href={buildFileUrl(auditoria.archivo_planificacion) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">Ver/descargar planificación</a>
+                        {archivosDeAuditoria(auditoria).length > 0 && (
+                            <div className="mt-3 text-sm text-gray-500">
+                                <strong>Planificación:</strong>
+                                <ListaArchivosPlan archivos={archivosDeAuditoria(auditoria)} />
                             </div>
                         )}
                     </div>
@@ -327,18 +328,18 @@ export const AuditoriaDetallePage = () => {
                             </div>
                         </div>
                     )}
-                    {!esExterna && (auditoria.responsable || auditoria.responsable_auditoria) && (
+                    {!esExterna && (auditoria.responsable || auditoria.responsable_nombre || auditoria.responsable_auditoria) && (
                         <div>
                             <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">RESPONSABLE DE AUDITORÍA</div>
                             <div className="border border-t-0 border-gray-300 rounded-b p-3 text-sm text-gray-700">
-                                {[auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}
+                                {auditoria.responsable_nombre || [auditoria.responsable?.nombre, auditoria.responsable?.apellidos].filter(Boolean).join(' ')}
                                 {auditoria.responsable_auditoria ? ` (${auditoria.responsable_auditoria})` : ''}
                             </div>
                         </div>
                     )}
                     {auditoria.equipo_auditor && auditoria.equipo_auditor.length > 0 && (
                         <div>
-                            <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">{esExterna ? '3. EQUIPO EVALUADOR' : 'EQUIPO AUDITOR'}</div>
+                            <div className="bg-[#88bddf] text-white px-3 py-2 text-sm font-semibold rounded-t">{esExterna ? '3. EQUIPO AUDITOR' : 'EQUIPO AUDITOR'}</div>
                             {esExterna ? (
                                 <div className="border border-t-0 border-gray-300 rounded-b overflow-x-auto">
                                     <table className="w-full text-sm">
@@ -423,7 +424,7 @@ export const AuditoriaDetallePage = () => {
                                             <th className="px-3 py-2 text-left font-semibold">Método de ensayo / medida</th>
                                             <th className="px-3 py-2 text-left font-semibold">Técnica / Magnitud</th>
                                             <th className="px-3 py-2 text-left font-semibold">Matriz / Instrumento de medida</th>
-                                            <th className="px-3 py-2 text-left font-semibold">Evaluador / Experto</th>
+                                            <th className="px-3 py-2 text-left font-semibold">Auditor / Experto</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -450,7 +451,7 @@ export const AuditoriaDetallePage = () => {
                                         <tr>
                                             <th className="px-3 py-2 text-left font-semibold">Fecha/Hora</th>
                                             <th className="px-3 py-2 text-left font-semibold">Función o actividad</th>
-                                            <th className="px-3 py-2 text-left font-semibold">Evaluador</th>
+                                            <th className="px-3 py-2 text-left font-semibold">Auditor</th>
                                             <th className="px-3 py-2 text-left font-semibold">Ref. normativa</th>
                                         </tr>
                                     </thead>
@@ -491,7 +492,7 @@ export const AuditoriaDetallePage = () => {
             {/* No Conformidades */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
-                    <h2 className="font-bold text-gray-800">No Conformidades ({ncs.length})</h2>
+                    <h2 className="font-bold text-gray-800">NC/COM Detectadas ({ncs.length})</h2>
                     {puedeCrearNC && (
                         <Button variant="default" onClick={() => navigate(`/calidad/auditorias/${encodeId(id)}/nc/nueva`)}>
                             <Plus className="w-4 h-4 mr-1" /> Nueva NC

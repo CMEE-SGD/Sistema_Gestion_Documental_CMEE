@@ -8,6 +8,7 @@ import { VerificarEficaciaModal } from '../components/VerificarEficaciaModal';
 import { AccionesVinculadas } from '../components/AccionesVinculadas';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
 import { buildFileUrl } from '../../../shared/utils/backendUrl';
+import { ArchivoFila, ListaArchivosPlan, archivosDePlan } from '../components/ArchivosPlanAccion';
 
 const ESTADO_STYLES: Record<string, string> = {
     ABIERTA: 'bg-red-100 text-red-700',
@@ -245,12 +246,10 @@ export const DetalleNcPage = () => {
                         <div className="border border-t-0 border-gray-300 rounded-b p-3 text-sm" dangerouslySetInnerHTML={{ __html: nc.plan_accion.causaRaiz || '' }} />
                     </div>
 
-                    {nc.plan_accion.archivo && (
+                    {archivosDePlan(nc.plan_accion).length > 0 && (
                         <div className="mb-4 p-3 bg-gray-50 border border-gray-300 rounded">
-                            <div className="text-xs font-semibold text-gray-700 mb-1">Archivo adjunto (Plan de Acción):</div>
-                            <a href={buildFileUrl(nc.plan_accion.archivo) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">
-                                {nc.plan_accion.archivo_nombre ? 'Ver/descargar: ' + nc.plan_accion.archivo_nombre : 'Ver/descargar archivo'}
-                            </a>
+                            <div className="text-xs font-semibold text-gray-700 mb-1">Documentos adjuntos (Plan de Acción):</div>
+                            <ListaArchivosPlan archivos={archivosDePlan(nc.plan_accion)} />
                         </div>
                     )}
 
@@ -258,18 +257,20 @@ export const DetalleNcPage = () => {
                         <div className="border border-gray-300 rounded mb-4 overflow-hidden">
                             <div className="grid grid-cols-12 bg-gray-100 border-b border-gray-300 text-xs font-bold text-gray-700">
                                 <div className="col-span-3 px-3 py-2">Corrección</div>
-                                <div className="col-span-3 px-3 py-2">Evidencia/s a presentar</div>
+                                <div className="col-span-2 px-3 py-2">Evidencia/s a presentar</div>
                                 <div className="col-span-2 px-3 py-2">Fecha Implementación</div>
                                 <div className="col-span-2 px-3 py-2">Observaciones SAE</div>
-                                <div className="col-span-2 px-3 py-2 text-center">Ob.</div>
+                                <div className="col-span-1 px-3 py-2 text-center">Ob.</div>
+                                <div className="col-span-2 px-3 py-2">Archivo</div>
                             </div>
                             {nc.plan_accion.correcciones.map((c: any, i: number) => (
                                 <div key={i} className="grid grid-cols-12 border-b border-gray-200 last:border-b-0">
                                     <div className="col-span-3 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{c.correccion || '-'}</div>
-                                    <div className="col-span-3 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{c.evidencia || '-'}</div>
+                                    <div className="col-span-2 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{c.evidencia || '-'}</div>
                                     <div className="col-span-2 p-2 border-r border-gray-200 text-sm">{c.fecha || '-'}</div>
                                     <div className="col-span-2 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{c.observaciones || '-'}</div>
-                                    <div className="col-span-2 p-2 border-l border-gray-200 text-sm whitespace-pre-wrap">{c.ob || '-'}</div>
+                                    <div className="col-span-1 p-2 border-l border-gray-200 text-sm whitespace-pre-wrap">{c.ob || '-'}</div>
+                                    <div className="col-span-2 p-2 border-l border-gray-200 text-sm"><ArchivoFila fila={c} /></div>
                                 </div>
                             ))}
                         </div>
@@ -279,18 +280,20 @@ export const DetalleNcPage = () => {
                         <div className="border border-gray-300 rounded overflow-hidden">
                             <div className="grid grid-cols-12 bg-gray-100 border-b border-gray-300 text-xs font-bold text-gray-700">
                                 <div className="col-span-3 px-3 py-2">Acción Correctiva</div>
-                                <div className="col-span-3 px-3 py-2">Evidencia/s a presentar</div>
+                                <div className="col-span-2 px-3 py-2">Evidencia/s a presentar</div>
                                 <div className="col-span-2 px-3 py-2">Fecha Implementación</div>
                                 <div className="col-span-2 px-3 py-2">Observaciones SAE</div>
-                                <div className="col-span-2 px-3 py-2 text-center">Ob.</div>
+                                <div className="col-span-1 px-3 py-2 text-center">Ob.</div>
+                                <div className="col-span-2 px-3 py-2">Archivo</div>
                             </div>
                             {nc.plan_accion.accionesCorrectivas.map((a: any, i: number) => (
                                 <div key={i} className="grid grid-cols-12 border-b border-gray-200 last:border-b-0">
                                     <div className="col-span-3 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{a.accion || '-'}</div>
-                                    <div className="col-span-3 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{a.evidencia || '-'}</div>
+                                    <div className="col-span-2 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{a.evidencia || '-'}</div>
                                     <div className="col-span-2 p-2 border-r border-gray-200 text-sm">{a.fecha || '-'}</div>
                                     <div className="col-span-2 p-2 border-r border-gray-200 text-sm whitespace-pre-wrap">{a.observaciones || '-'}</div>
-                                    <div className="col-span-2 p-2 border-l border-gray-200 text-sm whitespace-pre-wrap">{a.ob || '-'}</div>
+                                    <div className="col-span-1 p-2 border-l border-gray-200 text-sm whitespace-pre-wrap">{a.ob || '-'}</div>
+                                    <div className="col-span-2 p-2 border-l border-gray-200 text-sm"><ArchivoFila fila={a} /></div>
                                 </div>
                             ))}
                         </div>
