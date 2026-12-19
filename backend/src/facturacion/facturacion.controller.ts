@@ -81,27 +81,104 @@ export class FacturacionController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: Record<string, string>,
   ) {
-    // Endpoint multipart (campo 'archivo' opcional): los campos de texto
-    // llegan como string, por eso se coercionan aquí antes del DTO.
+    return this.facturacionService.createProforma(this.leerProforma(body), file);
+  }
+
+  // Edición completa (datos e ítems). A diferencia del PATCH de estado, pide
+  // motivo cuando la configuración lo exige.
+  @Put('proformas/:id')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 4 },
+    { app: 'Recepcion Equipos', level: 4 },
+  ])
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  editarProforma(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: Record<string, string>,
+  ) {
+    return this.facturacionService.editarProforma(id, this.leerProforma(body), file);
+  }
+
+  /**
+   * Los formularios de proforma son multipart (campo 'archivo' opcional): los
+   * campos de texto llegan como string y aquí se convierten al DTO.
+   */
+  private leerProforma(body: Record<string, string>): CreateProformaDto {
     const clienteId = body?.cliente_id ? Number(body.cliente_id) : NaN;
     if (!Number.isInteger(clienteId)) {
       throw new BadRequestException('El cliente es obligatorio.');
     }
-    const monto =
-      body?.monto !== undefined && body.monto !== ''
-        ? Number(body.monto)
-        : NaN;
-    if (!Number.isFinite(monto)) {
-      throw new BadRequestException('El monto es obligatorio.');
+    let items: CreateProformaDto['items'];
+    try {
+      items = JSON.parse(body?.items || '[]');
+    } catch {
+      throw new BadRequestException('Los ítems de la proforma no son válidos.');
     }
-    const dto: CreateProformaDto = {
+    const texto = (campo: string) => body?.[campo]?.trim() || undefined;
+    const iva = texto('iva_porcentaje');
+    return {
       cliente_id: clienteId,
-      monto,
-      numero: body?.numero?.trim() || undefined,
-      fecha_emision: body?.fecha_emision || undefined,
-      observaciones: body?.observaciones?.trim() || undefined,
+      items,
+      numero: texto('numero'),
+      fecha_emision: texto('fecha_emision'),
+      representante: texto('representante'),
+      direccion: texto('direccion'),
+      ruc: texto('ruc'),
+      telefono: texto('telefono'),
+      fax: texto('fax'),
+      email: texto('email'),
+      iva_porcentaje: iva === undefined ? undefined : Number(iva),
+      observaciones: texto('observaciones'),
+      firma_servicio_cliente: texto('firma_servicio_cliente'),
+      firma_jefe_sec: texto('firma_jefe_sec'),
     };
-    return this.facturacionService.createProforma(dto, file);
+  }
+
+  @Get('proformas/:id/pdf-firmado')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 1 },
+    { app: 'Recepcion Equipos', level: 1 },
+  ])
+  async verPdfFirmado(@Param('id', ParseIntPipe) id: number, @Res() res: any) {
+    const { pdf, nombre } = await this.facturacionService.pdfFirmadoProforma(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+    );
+    res.send(pdf);
+  }
+
+  @Post('proformas/:id/firmar')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 4 },
+    { app: 'Recepcion Equipos', level: 4 },
+  ])
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  firmarProforma(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: Record<string, string>,
+    @Req() req: any,
+  ) {
+    return this.facturacionService.firmarProforma(
+      id,
+      body?.rol,
+      body?.version,
+      file,
+      req.user?.persona_id ?? null,
+    );
   }
 
   @Get('proformas/:id/archivo')

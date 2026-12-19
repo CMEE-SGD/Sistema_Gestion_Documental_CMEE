@@ -22,6 +22,8 @@ import { UpdateComprobantePagoDto } from './dto/update-comprobante-pago.dto';
 import { RegistrarCompensacionDto } from './dto/registrar-compensacion.dto';
 import { ResolverAutorizacionCompensacionDto } from './dto/resolver-autorizacion-compensacion.dto';
 import { CreateNotaEntregaDto } from './dto/create-nota-entrega.dto';
+import { repartirComprobante } from './repartir-comprobante';
+import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
 const CLIENTE_SELECT = {
@@ -78,6 +80,12 @@ const FACTURA_INCLUDE = {
 
 const PROFORMA_INCLUDE = {
   cliente: CLIENTE_SELECT,
+  items: { orderBy: { orden: 'asc' as const } },
+  // Sin el PDF: los listados no deben cargar los documentos firmados.
+  firmas: {
+    select: { id: true, rol: true, certificado_titular: true, createdAt: true },
+    orderBy: { id: 'asc' as const },
+  },
   ordenes_trabajo: {
     select: { id: true, orden_trabajo_fisica: true, fecha_ingreso: true },
   },
@@ -246,14 +254,10 @@ export class FacturacionService {
     let buscar: () => Promise<{ numero: string } | null>;
 
     if (tipo === 'proforma') {
-      prefijo = `PF-${anio}-`;
-      buscar = () =>
-        this.prisma.proforma.findFirst({
-          where: { numero: { startsWith: prefijo } },
-          orderBy: { numero: 'desc' },
-          select: { numero: true },
-        });
-    } else if (tipo === 'factura') {
+      return this.generarNumeroProforma(anio);
+    }
+
+    if (tipo === 'factura') {
       prefijo = `FAC-${anio}-`;
       buscar = () =>
         this.prisma.factura.findFirst({
@@ -278,6 +282,19 @@ export class FacturacionService {
       n = parseInt(partes[partes.length - 1] ?? '0', 10) + 1;
     }
     return `${prefijo}${String(n).padStart(4, '0')}`;
+  }
+
+  /** SAC-NNNN-CMEE-<año>: sigue al mayor número ya registrado ese año. */
+  private async generarNumeroProforma(anio: number): Promise<string> {
+    const existentes = await this.prisma.proforma.findMany({
+      where: { numero: { startsWith: 'SAC-', endsWith: `-CMEE-${anio}` } },
+      select: { numero: true },
+    });
+    const mayor = existentes.reduce(
+      (max, p) => Math.max(max, parseInt(p.numero.split('-')[1] ?? '', 10) || 0),
+      0,
+    );
+    return `SAC-${String(mayor + 1).padStart(4, '0')}-CMEE-${anio}`;
   }
 
   /** Reintenta el create cuando el número generado choca (carrera). */
@@ -358,9 +375,22 @@ export class FacturacionService {
     });
     if (!cliente) throw new NotFoundException('Cliente institucional no encontrado');
 
+    const { items, datos } = this.validarProforma(dto);
+
+    // Un número escrito a mano que ya existe no se reintenta: se avisa.
+    if (dto.numero) {
+      const repetida = await this.prisma.proforma.findUnique({
+        where: { numero: dto.numero },
+        select: { id: true },
+      });
+      if (repetida) {
+        throw new BadRequestException(`Ya existe la proforma ${dto.numero}.`);
+      }
+    }
+
     const archivo = file ? this.guardarArchivoProforma(file) : undefined;
 
-    return this.crearConNumeroUnico(
+    const creada = await this.crearConNumeroUnico(
       async () => dto.numero ?? (await this.generarNumeroSecuencia('proforma')),
       async (numero) =>
         this.prisma.proforma.create({
@@ -368,7 +398,8 @@ export class FacturacionService {
             numero,
             cliente_id: dto.cliente_id,
             fecha_emision: this.toDate(dto.fecha_emision) ?? new Date(),
-            monto: dto.monto,
+            ...datos,
+            items: { create: items },
             // Toda proforma nace EMITIDA; recién al vincularse a una orden de
             // trabajo pasa a ACEPTADA (ver recepcion-equipos.service.ts).
             estado: EstadoProforma.EMITIDA,
@@ -379,6 +410,262 @@ export class FacturacionService {
           include: PROFORMA_INCLUDE,
         }),
     );
+    return this.presentarProforma(creada);
+  }
+
+  /**
+   * Reglas comunes al crear y editar: datos obligatorios del cliente, ítems y
+   * totales (que siempre se calculan aquí).
+   */
+  private validarProforma(dto: CreateProformaDto) {
+    const obligatorios: [string | undefined, string][] = [
+      [dto.representante, 'representante'],
+      [dto.direccion, 'dirección'],
+      [dto.ruc, 'RUC'],
+      [dto.telefono, 'teléfono'],
+      [dto.email, 'e-mail'],
+    ];
+    const faltan = obligatorios.filter(([valor]) => !valor).map(([, nombre]) => nombre);
+    if (faltan.length > 0) {
+      throw new BadRequestException(`Faltan datos del cliente: ${faltan.join(', ')}.`);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dto.email as string)) {
+      throw new BadRequestException('El e-mail del cliente no es válido.');
+    }
+
+    const items = Array.isArray(dto.items) ? dto.items : [];
+    const itemValido = (i: (typeof items)[number]) =>
+      Number.isInteger(i?.cantidad) &&
+      i.cantidad > 0 &&
+      typeof i.descripcion === 'string' &&
+      i.descripcion.trim() !== '' &&
+      typeof i.precio_unitario === 'number' &&
+      Number.isFinite(i.precio_unitario) &&
+      i.precio_unitario >= 0;
+    if (items.length === 0 || !items.every(itemValido)) {
+      throw new BadRequestException(
+        'Agregue al menos un ítem con cantidad, descripción y valor unitario.',
+      );
+    }
+
+    const ivaPorcentaje = dto.iva_porcentaje ?? 15;
+    if (!(ivaPorcentaje >= 0 && ivaPorcentaje <= 100)) {
+      throw new BadRequestException('El porcentaje de IVA no es válido.');
+    }
+    const redondear = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const subtotal = redondear(
+      items.reduce((suma, i) => suma + i.cantidad * i.precio_unitario, 0),
+    );
+    const iva = redondear((subtotal * ivaPorcentaje) / 100);
+
+    return {
+      items: items.map((i, indice) => ({
+        orden: indice + 1,
+        cantidad: i.cantidad,
+        descripcion: i.descripcion.trim(),
+        precio_unitario: i.precio_unitario,
+      })),
+      // null (y no undefined) para que al editar se puedan vaciar los opcionales.
+      datos: {
+        cliente_id: dto.cliente_id,
+        representante: dto.representante,
+        direccion: dto.direccion,
+        ruc: dto.ruc,
+        telefono: dto.telefono,
+        fax: dto.fax ?? null,
+        email: dto.email,
+        iva_porcentaje: ivaPorcentaje,
+        subtotal,
+        iva,
+        monto: redondear(subtotal + iva),
+        observaciones: dto.observaciones ?? null,
+        firma_servicio_cliente: dto.firma_servicio_cliente ?? null,
+        firma_jefe_sec: dto.firma_jefe_sec ?? null,
+      },
+    };
+  }
+
+  async editarProforma(id: number, dto: CreateProformaDto, file?: Express.Multer.File) {
+    const actual = await this.findOneProforma(id);
+    if (dto.cliente_id !== actual.cliente_id) {
+      // Las órdenes vinculadas son de ese cliente: no puede cambiar.
+      if (actual.ordenes_trabajo.length > 0) {
+        throw new BadRequestException(
+          'No se puede cambiar el cliente de una proforma con órdenes de trabajo vinculadas.',
+        );
+      }
+      const cliente = await this.prisma.clienteInstitucional.findUnique({
+        where: { id: dto.cliente_id },
+      });
+      if (!cliente) throw new NotFoundException('Cliente institucional no encontrado');
+    }
+    const { items, datos } = this.validarProforma(dto);
+
+    const numero = dto.numero ?? actual.numero;
+    if (numero !== actual.numero) {
+      const repetida = await this.prisma.proforma.findUnique({
+        where: { numero },
+        select: { id: true },
+      });
+      if (repetida) throw new BadRequestException(`Ya existe la proforma ${numero}.`);
+    }
+
+    // Sin archivo nuevo se conserva el adjunto que ya tenía.
+    const archivo = file ? this.guardarArchivoProforma(file) : undefined;
+
+    const [editada] = await this.prisma.$transaction([
+      this.prisma.proforma.update({
+        where: { id },
+        data: {
+          ...datos,
+          numero,
+          fecha_emision: this.toDate(dto.fecha_emision),
+          archivo: archivo?.ruta,
+          archivo_nombre: archivo?.original,
+          items: { deleteMany: {}, create: items },
+          // Lo firmado ya no corresponde a los datos: hay que volver a firmar.
+          firmas: { deleteMany: {} },
+        },
+        include: PROFORMA_INCLUDE,
+      }),
+      // La orden guarda una copia del número: se mantiene igual.
+      this.prisma.ordenTrabajo.updateMany({
+        where: { proforma_id: id },
+        data: { n_proforma: numero },
+      }),
+    ]);
+    if (archivo) this.borrarArchivo(actual.archivo);
+    return this.presentarProforma(editada);
+  }
+
+  /** Datos públicos para quien escanea el QR de una proforma firmada. */
+  async verificarProforma(codigo: string) {
+    const p = await this.prisma.proforma.findUnique({
+      where: { codigo_verificacion: codigo },
+      include: PROFORMA_INCLUDE,
+    });
+    if (!p) throw new NotFoundException('Código de verificación no encontrado.');
+    return {
+      numero: p.numero,
+      fecha_emision: p.fecha_emision,
+      cliente: p.cliente.nombre,
+      total: this.n(p.monto),
+      cancelada: p.estado === EstadoProforma.CANCELADA,
+      firmas: p.firmas.map((f) => ({
+        cargo: f.rol === 'SERVICIO_CLIENTE' ? 'Servicio al Cliente' : 'Jefe del SEC y REM',
+        certificado_titular: f.certificado_titular,
+        fecha: f.createdAt,
+      })),
+    };
+  }
+
+  /** PDF vigente: el que quedó tras la última firma. */
+  async pdfFirmadoProforma(id: number) {
+    const proforma = await this.findOneProforma(id);
+    const ultima = await this.prisma.proformaFirma.findFirst({
+      where: { proforma_id: id },
+      orderBy: { id: 'desc' },
+      select: { pdf: true },
+    });
+    if (!ultima) throw new NotFoundException('La proforma todavía no está firmada.');
+    return { pdf: Buffer.from(ultima.pdf), nombre: `${proforma.numero}.pdf` };
+  }
+
+  /**
+   * Recibe el PDF ya firmado en el navegador (la clave del .p12 nunca llega
+   * aquí). Firma primero Servicio al Cliente y después el Jefe del SEC y REM,
+   * cada uno sobre el documento anterior y con su propio certificado.
+   * `version` es el updatedAt de la proforma con la que se armó el PDF.
+   */
+  async firmarProforma(
+    id: number,
+    rol: string,
+    version: string,
+    file: Express.Multer.File | undefined,
+    personaId: number | null,
+  ) {
+    const proforma = await this.findOneProforma(id);
+    if (proforma.items.length === 0) {
+      throw new BadRequestException('La proforma no tiene ítems: edítela antes de firmar.');
+    }
+    if (proforma.estado === EstadoProforma.CANCELADA) {
+      throw new BadRequestException('No se puede firmar una proforma cancelada.');
+    }
+    if (version !== proforma.updatedAt.toISOString()) {
+      throw new BadRequestException(
+        'La proforma cambió mientras se firmaba. Ciérrela y vuelva a abrirla.',
+      );
+    }
+
+    const firmadas = proforma.firmas.map((f) => f.rol);
+    const siguiente = (['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).find(
+      (r) => !firmadas.includes(r),
+    );
+    if (!siguiente) throw new BadRequestException('La proforma ya tiene las dos firmas.');
+    if (rol !== siguiente) {
+      throw new BadRequestException(
+        siguiente === 'SERVICIO_CLIENTE'
+          ? 'Primero debe firmar Servicio al Cliente.'
+          : 'Servicio al Cliente ya firmó: falta el Jefe del SEC y REM.',
+      );
+    }
+
+    const firmante =
+      siguiente === 'SERVICIO_CLIENTE'
+        ? proforma.firma_servicio_cliente
+        : proforma.firma_jefe_sec;
+    if (!firmante) {
+      throw new BadRequestException(
+        'Edite la proforma y escriba el nombre de este firmante antes de firmar.',
+      );
+    }
+
+    const anterior = firmadas.length
+      ? (await this.pdfFirmadoProforma(id)).pdf
+      : null;
+    const { pdf, certificado, hash } = comprobarPdfFirmado(file, {
+      firmasEsperadas: firmadas.length + 1,
+      anterior,
+    });
+
+    // El nombre escrito puede llevar título ("LIC.") o un solo nombre: basta
+    // con que dos de sus palabras estén en el certificado.
+    const palabras = firmante.split(/[^\p{L}]+/u).filter((p) => p.length > 2);
+    const coincidencias = palabras.filter((p) => titularCoincide(certificado.titular, p));
+    if (coincidencias.length < Math.min(2, palabras.length) || coincidencias.length === 0) {
+      throw new BadRequestException(
+        `El certificado es de "${certificado.titular}" y la proforma indica "${firmante}".`,
+      );
+    }
+
+    await this.prisma.proformaFirma.create({
+      data: {
+        proforma_id: id,
+        rol: siguiente,
+        certificado_titular: certificado.titular,
+        certificado_emisor: certificado.emisor,
+        certificado_numero_serie: certificado.numeroSerie,
+        hash_documento: hash,
+        pdf,
+        firmado_por_id: personaId,
+      },
+    });
+    return this.findOneProforma(id);
+  }
+
+  /** Convierte los Decimal de la proforma y sus ítems a número. */
+  private presentarProforma<
+    T extends Prisma.ProformaGetPayload<{ include: typeof PROFORMA_INCLUDE }>,
+  >(p: T) {
+    const opcional = (v: Prisma.Decimal | null) => (v === null ? null : this.n(v));
+    return {
+      ...p,
+      monto: this.n(p.monto),
+      subtotal: opcional(p.subtotal),
+      iva: opcional(p.iva),
+      iva_porcentaje: opcional(p.iva_porcentaje),
+      items: p.items.map((i) => ({ ...i, precio_unitario: this.n(i.precio_unitario) })),
+    };
   }
 
   async findAllProformas() {
@@ -386,7 +673,7 @@ export class FacturacionService {
       include: PROFORMA_INCLUDE,
       orderBy: { fecha_emision: 'desc' },
     });
-    return proformas.map((p) => ({ ...p, monto: this.n(p.monto) }));
+    return proformas.map((p) => this.presentarProforma(p));
   }
 
   async findOneProforma(id: number) {
@@ -395,7 +682,7 @@ export class FacturacionService {
       include: PROFORMA_INCLUDE,
     });
     if (!proforma) throw new NotFoundException(`Proforma ${id} no encontrada`);
-    return { ...proforma, monto: this.n(proforma.monto) };
+    return this.presentarProforma(proforma);
   }
 
   /** Ruta física y nombre original del archivo adjunto de una proforma. */
@@ -436,6 +723,11 @@ export class FacturacionService {
         cliente: { select: { id: true, nombre: true } },
         equipos: {
           select: { id: true, equipo_descripcion: true, estado: true },
+          orderBy: { id: 'asc' },
+        },
+        facturas: {
+          where: { estado: { not: 'ANULADA' } },
+          select: { id: true, numero: true, total: true },
           orderBy: { id: 'asc' },
         },
       },
@@ -545,7 +837,12 @@ export class FacturacionService {
     const iva = dto.iva ?? 0;
     // Si no se indica total, se precarga con el monto del comprobante que subió
     // Servicio al Cliente (o, en su defecto, subtotal + IVA).
-    const montoComprobante = this.n(ordenFacturable?.monto_comprobante);
+    const yaFacturada = ordenId
+      ? (await this.prisma.factura.count({ where: { orden_trabajo_id: ordenId } })) > 0
+      : false;
+    const montoComprobante = yaFacturada
+      ? 0
+      : this.n(ordenFacturable?.monto_comprobante);
     const total =
       dto.total ??
       (montoComprobante > 0 ? montoComprobante : subtotal + iva);
@@ -586,6 +883,10 @@ export class FacturacionService {
           },
           include: FACTURA_INCLUDE,
         });
+        if (ordenId && yaFacturada) {
+          await repartirComprobante(this.prisma, ordenId);
+          return this.findOneFactura(factura.id);
+        }
         return this.enriquecer(factura);
       },
     );
@@ -690,6 +991,15 @@ export class FacturacionService {
       },
       include: FACTURA_INCLUDE,
     });
+    if (ordenId) {
+      const enLaOrden = await this.prisma.factura.count({
+        where: { orden_trabajo_id: ordenId },
+      });
+      if (enLaOrden > 1) {
+        await repartirComprobante(this.prisma, ordenId);
+        return this.findOneFactura(factura.id);
+      }
+    }
     return this.enriquecer(factura);
   }
 
@@ -801,7 +1111,7 @@ export class FacturacionService {
   async removeFactura(id: number) {
     const factura = await this.prisma.factura.findUnique({
       where: { id },
-      select: { id: true, ruta_xml: true, retencion_ruta: true },
+      select: { id: true, ruta_xml: true, retencion_ruta: true, orden_trabajo_id: true },
     });
     if (!factura) throw new NotFoundException(`Factura ${id} no encontrada`);
 
@@ -812,6 +1122,10 @@ export class FacturacionService {
       this.prisma.facturaDetalle.deleteMany({ where: { factura_id: id } }),
       this.prisma.factura.delete({ where: { id } }),
     ]);
+    // Lo que cubría el comprobante de la orden pasa a sus otras facturas.
+    if (factura.orden_trabajo_id) {
+      await repartirComprobante(this.prisma, factura.orden_trabajo_id);
+    }
 
     if (factura.ruta_xml) {
       try {

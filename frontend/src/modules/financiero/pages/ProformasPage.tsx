@@ -9,19 +9,30 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CheckCircle2,
+  FileSignature,
   FileText,
   Loader2,
   Paperclip,
+  Pencil,
   Plus,
+  Printer,
   Search,
   Trash2,
-  UserPlus,
   X,
 } from 'lucide-react';
 import api from '../../../core/api/axios';
-import ClienteFormModal, {
-  type ClienteInstitucionalCreado,
-} from '../../../modules/administrativo/components/ClienteFormModal';
+import ProformaFormModal, {
+  type ClienteProforma,
+  type NuevaProforma,
+} from '../components/ProformaFormModal';
+import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
+import {
+  generarProformaPdf,
+  type ProformaPdfDatos,
+  type RolFirmaProforma,
+} from '../../../shared/utils/proformaPdf';
+import { mostrarPdf, prepararVentanaPdf } from '../../../shared/utils/notaEntregaPdf';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { esUsuarioAdministrador, tienePermiso } from '../../../shared/utils/auth';
@@ -40,7 +51,6 @@ import {
   type FiltrosFinanciero,
 } from '../components/BarraFiltrosFinanciero';
 
-import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 interface ClienteOption {
   id: number;
   nombre: string;
@@ -57,6 +67,31 @@ interface Proforma {
   observaciones: string | null;
   archivo: string | null;
   archivo_nombre: string | null;
+  representante: string | null;
+  direccion: string | null;
+  ruc: string | null;
+  telefono: string | null;
+  fax: string | null;
+  email: string | null;
+  iva_porcentaje: number | null;
+  subtotal: number | null;
+  iva: number | null;
+  firma_servicio_cliente: string | null;
+  firma_jefe_sec: string | null;
+  updatedAt: string;
+  codigo_verificacion: string;
+  firmas: {
+    id: number;
+    rol: RolFirmaProforma;
+    certificado_titular: string;
+    createdAt: string;
+  }[];
+  items: {
+    id: number;
+    cantidad: number;
+    descripcion: string;
+    precio_unitario: number;
+  }[];
   ordenes_trabajo: { id: number; orden_trabajo_fisica: string }[];
 }
 
@@ -85,6 +120,7 @@ function estadoProformaEnSegmento(estado: string, segmento: string): boolean {
 export default function ProformasPage() {
   const [busqueda, setBusqueda] = useState('');
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [editando, setEditando] = useState<Proforma | null>(null);
   // Filtros de la lista: estado (Todas/Vigentes/Vencidas/Canceladas) + rango
   // de fechas. Por defecto no ocultan nada.
   const [filtros, setFiltros] = useState<FiltrosFinanciero>(FILTROS_INICIALES);
@@ -122,7 +158,7 @@ export default function ProformasPage() {
     },
   });
 
-  const { data: clientes = [] } = useQuery<ClienteOption[]>({
+  const { data: clientes = [] } = useQuery<ClienteProforma[]>({
     queryKey: ['clientes-opciones'],
     queryFn: async () => {
       const res = await api.get('/clientes-institucionales');
@@ -191,27 +227,25 @@ export default function ProformasPage() {
       : null;
 
   const crearMutation = useMutation({
-    mutationFn: async (payload: {
-      cliente_id: number;
-      fecha_emision: string;
-      monto: number;
-      numero?: string;
-      observaciones?: string;
-      archivo?: File;
-    }) => {
+    mutationFn: async ({ items, archivo, ...campos }: NuevaProforma) => {
       const fd = new FormData();
-      fd.append('cliente_id', String(payload.cliente_id));
-      fd.append('fecha_emision', payload.fecha_emision);
-      fd.append('monto', String(payload.monto));
-      if (payload.numero) fd.append('numero', payload.numero);
-      if (payload.observaciones) fd.append('observaciones', payload.observaciones);
-      if (payload.archivo) fd.append('archivo', payload.archivo);
+      Object.entries(campos).forEach(([clave, valor]) => {
+        if (valor !== undefined && valor !== '') fd.append(clave, String(valor));
+      });
+      fd.append('items', JSON.stringify(items));
+      if (archivo) fd.append('archivo', archivo);
       const res = await api.post('/facturacion/proformas', fd);
-      return res.data;
+      return res.data as Proforma;
     },
-    onSuccess: () => {
-      toast({ message: 'Proforma creada correctamente.' });
+    onSuccess: (creada) => {
+      toast({ message: `Proforma ${creada.numero} creada correctamente.` });
       setModalAbierto(false);
+      // Se abre su detalle para generar el PDF de inmediato.
+      queryClient.setQueryData<Proforma[]>(['proformas'], (previas = []) => [
+        creada,
+        ...previas,
+      ]);
+      setDetalleId(creada.id);
       queryClient.invalidateQueries({ queryKey: ['proformas'] });
     },
     onError: (err: unknown) => {
@@ -221,6 +255,59 @@ export default function ProformasPage() {
       });
     },
   });
+
+  const editarMutation = useMutation({
+    mutationFn: async ({
+      id,
+      motivo,
+      datos: { items, archivo, ...campos },
+    }: {
+      id: number;
+      motivo: string;
+      datos: NuevaProforma;
+    }) => {
+      const fd = new FormData();
+      Object.entries(campos).forEach(([clave, valor]) => {
+        if (valor !== undefined && valor !== '') fd.append(clave, String(valor));
+      });
+      fd.append('items', JSON.stringify(items));
+      if (archivo) fd.append('archivo', archivo);
+      const res = await api.put(`/facturacion/proformas/${id}`, fd, { motivo });
+      return res.data as Proforma;
+    },
+    onSuccess: (editada) => {
+      toast({ message: `Proforma ${editada.numero} actualizada.` });
+      setEditando(null);
+      queryClient.setQueryData<Proforma[]>(['proformas'], (previas = []) =>
+        previas.map((p) => (p.id === editada.id ? editada : p)),
+      );
+      setDetalleId(editada.id);
+      queryClient.invalidateQueries({ queryKey: ['proformas'] });
+    },
+    onError: (err: unknown) => {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      void alert({
+        message: apiErr?.response?.data?.message || 'No se pudo actualizar la proforma.',
+      });
+    },
+  });
+
+  const handleEditar = (p: Proforma) => {
+    cerrarDetalle();
+    setEditando(p);
+  };
+
+  const guardarEdicion = async (id: number, datos: NuevaProforma) => {
+    const motivo = await pedirMotivo({
+      title: 'Editar proforma',
+      message: proformas.find((p) => p.id === id)?.firmas?.length
+        ? 'La proforma ya tiene firmas: al guardar se anulan y habrá que firmarla otra vez. Indique el motivo de la modificación.'
+        : 'Indique el motivo de la modificación.',
+      confirmLabel: 'Guardar cambios',
+    });
+    if (!motivo) return;
+    editarMutation.mutate({ id, motivo, datos });
+  };
 
   const cambiarEstado = useMutation({
     mutationFn: async ({ id, estado }: { id: number; estado: string }) => {
@@ -418,7 +505,21 @@ export default function ProformasPage() {
                     <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </td>
-                <td className="px-3 py-2">
+                <td className="whitespace-nowrap px-3 py-2">
+                  {puedeCrear && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleEditar(p);
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      title="Editar proforma"
+                      className="mr-1.5 inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
                   {puedeEliminar && (
                     <button
                       type="button"
@@ -455,11 +556,25 @@ export default function ProformasPage() {
       )}
 
       {modalAbierto && (
-        <ModalNuevaProforma
+        <ProformaFormModal
+          numerosExistentes={proformas.map((p) => p.numero)}
           clientes={clientes}
+          firmantes={firmantesRecientes(proformas)}
           onClose={() => setModalAbierto(false)}
           onSubmit={(payload) => crearMutation.mutate(payload)}
           guardando={crearMutation.isPending}
+        />
+      )}
+
+      {editando && (
+        <ProformaFormModal
+          key={editando.id}
+          inicial={editando}
+          clientes={clientes}
+          firmantes={firmantesRecientes(proformas)}
+          onClose={() => setEditando(null)}
+          onSubmit={(payload) => void guardarEdicion(editando.id, payload)}
+          guardando={editarMutation.isPending}
         />
       )}
 
@@ -467,194 +582,44 @@ export default function ProformasPage() {
         <ModalDetalleProforma
           proforma={proformaDetalle}
           onClose={cerrarDetalle}
+          onEditar={puedeCrear ? () => handleEditar(proformaDetalle) : undefined}
         />
       )}
     </div>
   );
 }
 
-const EmptyIcon = FileText;
-
-function ModalNuevaProforma({
-  clientes,
-  onClose,
-  onSubmit,
-  guardando,
-}: {
-  clientes: ClienteOption[];
-  onClose: () => void;
-  onSubmit: (payload: {
-    cliente_id: number;
-    fecha_emision: string;
-    monto: number;
-    numero?: string;
-    observaciones?: string;
-    archivo?: File;
-  }) => void;
-  guardando: boolean;
-}) {
-  const [numero, setNumero] = useState('');
-  const [clienteId, setClienteId] = useState<number | ''>('');
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
-  const [monto, setMonto] = useState('');
-  const [observaciones, setObservaciones] = useState('');
-  const [archivo, setArchivo] = useState<File | null>(null);
-
-  const queryClient = useQueryClient();
-  // Alta rápida de cliente (mismo patrón que la orden de trabajo): el botón
-  // "Nuevo Cliente" abre ClienteFormModal y, al crearse, se refresca el
-  // catálogo y se selecciona el cliente recién creado.
-  const [clientesDisponibles, setClientesDisponibles] =
-    useState<ClienteOption[]>(clientes);
-  const [clienteModalOpen, setClienteModalOpen] = useState(false);
-
-  useEffect(() => {
-    setClientesDisponibles(clientes);
-  }, [clientes]);
-
-  const handleClienteCreado = async (cliente: ClienteInstitucionalCreado) => {
-    const res = await api.get('/clientes-institucionales');
-    const actualizados = res.data as ClienteOption[];
-    setClientesDisponibles(actualizados);
-    queryClient.setQueryData(['clientes-opciones'], actualizados);
-    setClienteId(cliente.id);
+/** Firmantes de la proforma creada más recientemente. */
+function firmantesRecientes(proformas: Proforma[]) {
+  const ultima = proformas
+    .filter((p) => p.firma_servicio_cliente || p.firma_jefe_sec)
+    .reduce<Proforma | null>((max, p) => (!max || p.id > max.id ? p : max), null);
+  return {
+    servicio_cliente: ultima?.firma_servicio_cliente ?? '',
+    jefe_sec: ultima?.firma_jefe_sec ?? '',
   };
+}
 
-  const invalido =
-    clienteId === '' || monto === '' || Number.isNaN(Number(monto));
-
-  return (
-    <>
-      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 py-10">
-        <div className="w-[95vw] max-w-lg rounded-xl border border-border bg-white shadow-lg">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h3 className="flex items-center gap-2 text-base font-semibold">
-            <EmptyIcon className="h-4 w-4" /> Nueva proforma
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="space-y-4 p-5">
-          <div>
-            <label className={labelCls}>Número (opcional)</label>
-            <input
-              className={inputCls}
-              placeholder="Ej: PF-2026-0001 (si se deja vacío se genera automáticamente)"
-              value={numero}
-              onChange={(e) => setNumero(e.target.value)}
-            />
-          </div>
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className={labelCls}>Cliente *</label>
-              <button
-                type="button"
-                onClick={() => setClienteModalOpen(true)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                Nuevo Cliente
-              </button>
-            </div>
-            <select
-              className={inputCls}
-              value={clienteId}
-              onChange={(e) =>
-                setClienteId(e.target.value ? Number(e.target.value) : '')
-              }
-            >
-              <option value="">Seleccione un cliente…</option>
-              {clientesDisponibles.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>Fecha de emisión</label>
-              <CampoFecha
-                className={inputCls}
-                value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Monto (USD) *</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                className={inputCls}
-                placeholder="0,00"
-                value={monto}
-                onChange={(e) => setMonto(e.target.value)}
-              />
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>Observaciones</label>
-            <textarea
-              className={`${inputCls} min-h-[70px]`}
-              value={observaciones}
-              onChange={(e) => setObservaciones(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Archivo (PDF o imagen, opcional)</label>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
-              className={`${inputCls} file:mr-2 file:rounded file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-slate-600 hover:file:bg-slate-200`}
-              onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-            />
-            {archivo && (
-              <p className="mt-1 text-xs text-muted-foreground">{archivo.name}</p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-muted-foreground hover:bg-slate-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={invalido || guardando}
-              onClick={() =>
-                onSubmit({
-                  numero: numero.trim() || undefined,
-                  cliente_id: Number(clienteId),
-                  fecha_emision: fecha,
-                  monto: Number(monto),
-                  observaciones: observaciones.trim() || undefined,
-                  archivo: archivo ?? undefined,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {guardando && <Loader2 className="h-4 w-4 animate-spin" />}
-              Guardar proforma
-            </button>
-          </div>
-        </div>
-      </div>
-      </div>
-      <ClienteFormModal
-        open={clienteModalOpen}
-        onClose={() => setClienteModalOpen(false)}
-        onSuccess={handleClienteCreado}
-      />
-    </>
-  );
+function datosPdf(p: Proforma): ProformaPdfDatos {
+  return {
+    numero: p.numero,
+    fecha_emision: p.fecha_emision,
+    cliente: p.cliente?.nombre ?? '',
+    representante: p.representante ?? '',
+    direccion: p.direccion ?? '',
+    ruc: p.ruc ?? '',
+    telefono: p.telefono ?? '',
+    fax: p.fax ?? '',
+    email: p.email ?? '',
+    items: p.items,
+    subtotal: p.subtotal ?? 0,
+    iva_porcentaje: p.iva_porcentaje ?? 0,
+    iva: p.iva ?? 0,
+    total: p.monto,
+    observaciones: p.observaciones ?? '',
+    firma_servicio_cliente: p.firma_servicio_cliente ?? '',
+    firma_jefe_sec: p.firma_jefe_sec ?? '',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -663,10 +628,47 @@ function ModalNuevaProforma({
 function ModalDetalleProforma({
   proforma,
   onClose,
+  onEditar,
 }: {
   proforma: Proforma;
   onClose: () => void;
+  onEditar?: () => void;
 }) {
+  const { alert } = useAlert();
+  const [generando, setGenerando] = useState(false);
+  const [firmando, setFirmando] = useState(false);
+  const queryClient = useQueryClient();
+  const firmas = proforma.firmas ?? [];
+  const firmaDe = (rol: RolFirmaProforma) => firmas.find((f) => f.rol === rol);
+  // Primero firma Servicio al Cliente y después el Jefe del SEC y REM.
+  const siguiente = (['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).find((r) => !firmaDe(r));
+  const nombreDe = (rol: RolFirmaProforma) =>
+    (rol === 'SERVICIO_CLIENTE'
+      ? proforma.firma_servicio_cliente
+      : proforma.firma_jefe_sec) ?? '';
+
+  const verPdf = async () => {
+    const ventana = prepararVentanaPdf();
+    setGenerando(true);
+    try {
+      const bytes = firmas.length
+        ? new Uint8Array(
+            (
+              await api.get(`/facturacion/proformas/${proforma.id}/pdf-firmado`, {
+                responseType: 'arraybuffer',
+              })
+            ).data as ArrayBuffer,
+          )
+        : await generarProformaPdf(datosPdf(proforma));
+      mostrarPdf(bytes, `${proforma.numero}.pdf`, ventana);
+    } catch {
+      ventana?.close();
+      void alert({ message: 'No se pudo abrir el PDF de la proforma.' });
+    } finally {
+      setGenerando(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 py-10">
       <div className="w-[95vw] max-w-2xl rounded-xl border border-border bg-white shadow-lg">
@@ -725,6 +727,74 @@ function ModalDetalleProforma({
                 )}
               </dd>
             </div>
+            {proforma.items.length > 0 && (
+              <>
+                <div>
+                  <dt className={labelCls}>Representante</dt>
+                  <dd className="font-semibold">{proforma.representante || '—'}</dd>
+                </div>
+                <div>
+                  <dt className={labelCls}>RUC</dt>
+                  <dd className="font-semibold">{proforma.ruc || '—'}</dd>
+                </div>
+                <div>
+                  <dt className={labelCls}>Teléfono</dt>
+                  <dd className="font-semibold">{proforma.telefono || '—'}</dd>
+                </div>
+                <div>
+                  <dt className={labelCls}>E-mail</dt>
+                  <dd className="break-all font-semibold">{proforma.email || '—'}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className={labelCls}>Dirección</dt>
+                  <dd className="font-semibold">{proforma.direccion || '—'}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className={labelCls}>Ítems</dt>
+                  <dd>
+                    <ul className="divide-y divide-slate-200 rounded-md border border-slate-200">
+                      {proforma.items.map((i) => (
+                        <li key={i.id} className="flex justify-between gap-3 px-2 py-1.5">
+                          <span className="whitespace-pre-wrap">
+                            {i.cantidad} × {i.descripcion}
+                          </span>
+                          <span className="whitespace-nowrap font-semibold">
+                            {fmtMoneda(i.cantidad * i.precio_unitario)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              </>
+            )}
+            {proforma.items.length > 0 && (
+              <div className="sm:col-span-2">
+                <dt className={labelCls}>Firmas electrónicas</dt>
+                <dd>
+                  <ul className="divide-y divide-slate-200 rounded-md border border-slate-200">
+                    {(['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).map((rol) => {
+                      const hecha = firmaDe(rol);
+                      return (
+                        <li key={rol} className="flex flex-wrap justify-between gap-2 px-2 py-1.5">
+                          <span>{ROL_FIRMA_LABEL[rol]}</span>
+                          {hecha ? (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-4 w-4" />
+                              {hecha.certificado_titular} · {fmtFecha(hecha.createdAt)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Pendiente{nombreDe(rol) && `: ${nombreDe(rol)}`}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </dd>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <dt className={labelCls}>Observaciones</dt>
               <dd className="whitespace-pre-wrap">
@@ -750,7 +820,49 @@ function ModalDetalleProforma({
               </dd>
             </div>
           </dl>
-          <div className="flex justify-end pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            {onEditar &&
+              siguiente &&
+              proforma.items.length > 0 &&
+              proforma.estado !== 'CANCELADA' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    nombreDe(siguiente)
+                      ? setFirmando(true)
+                      : void alert({
+                          message: `Edite la proforma y escriba el nombre de quien firma como ${ROL_FIRMA_LABEL[siguiente]}.`,
+                        })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-600 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  <FileSignature className="h-4 w-4" /> Firmar
+                </button>
+              )}
+            {onEditar && (
+              <button
+                type="button"
+                onClick={onEditar}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"
+              >
+                <Pencil className="h-4 w-4" /> Editar
+              </button>
+            )}
+            {proforma.items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void verPdf()}
+                disabled={generando}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+              >
+                {generando ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Printer className="h-4 w-4" />
+                )}
+                Ver PDF
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -761,6 +873,19 @@ function ModalDetalleProforma({
           </div>
         </div>
       </div>
+      {firmando && siguiente && (
+        <FirmarProformaModal
+          proformaId={proforma.id}
+          version={proforma.updatedAt}
+          rol={siguiente}
+          codigoVerificacion={proforma.codigo_verificacion}
+          firmante={nombreDe(siguiente)}
+          yaFirmada={firmas.length > 0}
+          datos={datosPdf(proforma)}
+          onClose={() => setFirmando(false)}
+          onFirmada={() => queryClient.invalidateQueries({ queryKey: ['proformas'] })}
+        />
+      )}
     </div>
   );
 }

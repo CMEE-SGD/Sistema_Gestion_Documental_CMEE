@@ -111,7 +111,8 @@ export default function SelectorPosicionFirma({
         if (cancelado) return;
         setPdf(doc);
         setTotalPaginas(doc.numPages);
-        setPaginaActual(0);
+        // Si ya viene una posición propuesta, se abre en esa página.
+        setPaginaActual(Math.min(posicionActual?.pagina ?? 0, doc.numPages - 1));
       } catch {
         if (!cancelado) setError('No se pudo cargar el PDF para elegir la posición.');
       } finally {
@@ -122,6 +123,8 @@ export default function SelectorPosicionFirma({
     return () => {
       cancelado = true;
     };
+    // La posición propuesta solo importa al cargar el documento.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfBytes]);
 
   // Render de la página actual en el canvas.
