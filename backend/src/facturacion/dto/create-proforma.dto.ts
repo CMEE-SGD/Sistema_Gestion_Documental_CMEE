@@ -1,26 +1,27 @@
-import { IsEnum, IsInt, IsNumber, IsOptional, IsString } from 'class-validator';
-import { EstadoProforma } from '@prisma/client';
+export interface ProformaItemDto {
+  cantidad: number;
+  descripcion: string;
+  precio_unitario: number;
+}
 
+/**
+ * Proforma según el formato AC1.1.F3-2. Llega como multipart, así que el
+ * servicio valida los campos (los montos se calculan allí, desde los ítems).
+ */
 export class CreateProformaDto {
-  /** Número de proforma; si se omite se genera PF-<año>-NNNN. */
-  @IsOptional()
-  @IsString()
+  /** Número de proforma; si se omite se genera SAC-NNNN-CMEE-<año>. */
   numero?: string;
-
-  @IsInt()
   cliente_id: number;
-
-  @IsOptional()
   fecha_emision?: string;
-
-  @IsNumber({ maxDecimalPlaces: 2 })
-  monto: number;
-
-  @IsOptional()
-  @IsEnum(EstadoProforma)
-  estado?: EstadoProforma;
-
-  @IsOptional()
-  @IsString()
+  representante?: string;
+  direccion?: string;
+  ruc?: string;
+  telefono?: string;
+  fax?: string;
+  email?: string;
+  iva_porcentaje?: number;
   observaciones?: string;
+  firma_servicio_cliente?: string;
+  firma_jefe_sec?: string;
+  items: ProformaItemDto[];
 }

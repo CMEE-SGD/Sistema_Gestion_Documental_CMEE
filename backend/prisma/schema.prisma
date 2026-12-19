@@ -1614,6 +1614,21 @@ model Proforma {
   archivo        String? @db.VarChar(500)
   archivo_nombre String? @db.VarChar(255)
 
+  // Datos del formato AC1.1.F3-2 tal como se imprimieron al emitirla (copia
+  // del cliente en ese momento). Nulos en las proformas anteriores al formato.
+  representante          String?  @db.VarChar(150)
+  direccion              String?  @db.VarChar(250)
+  ruc                    String?  @db.VarChar(20)
+  telefono               String?  @db.VarChar(50)
+  fax                    String?  @db.VarChar(50)
+  email                  String?  @db.VarChar(150)
+  iva_porcentaje         Decimal? @db.Decimal(5, 2)
+  subtotal               Decimal? @db.Decimal(12, 2)
+  iva                    Decimal? @db.Decimal(12, 2)
+  firma_servicio_cliente String?  @db.VarChar(150)
+  firma_jefe_sec         String?  @db.VarChar(150)
+
+  items           ProformaItem[]
   ordenes_trabajo OrdenTrabajo[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -1621,6 +1636,20 @@ model Proforma {
 
   @@index([cliente_id])
   @@map("proformas")
+}
+
+model ProformaItem {
+  id          Int      @id @default(autoincrement())
+  proforma_id Int
+  proforma    Proforma @relation(fields: [proforma_id], references: [id], onDelete: Cascade)
+
+  orden           Int
+  cantidad        Int
+  descripcion     String  @db.Text
+  precio_unitario Decimal @db.Decimal(12, 4)
+
+  @@index([proforma_id])
+  @@map("proforma_items")
 }
 
 enum EstadoFactura {

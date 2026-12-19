@@ -78,6 +78,7 @@ const FACTURA_INCLUDE = {
 
 const PROFORMA_INCLUDE = {
   cliente: CLIENTE_SELECT,
+  items: { orderBy: { orden: 'asc' as const } },
   ordenes_trabajo: {
     select: { id: true, orden_trabajo_fisica: true, fecha_ingreso: true },
   },
@@ -241,14 +242,10 @@ export class FacturacionService {
     let buscar: () => Promise<{ numero: string } | null>;
 
     if (tipo === 'proforma') {
-      prefijo = `PF-${anio}-`;
-      buscar = () =>
-        this.prisma.proforma.findFirst({
-          where: { numero: { startsWith: prefijo } },
-          orderBy: { numero: 'desc' },
-          select: { numero: true },
-        });
-    } else if (tipo === 'factura') {
+      return this.generarNumeroProforma(anio);
+    }
+
+    if (tipo === 'factura') {
       prefijo = `FAC-${anio}-`;
       buscar = () =>
         this.prisma.factura.findFirst({
@@ -273,6 +270,19 @@ export class FacturacionService {
       n = parseInt(partes[partes.length - 1] ?? '0', 10) + 1;
     }
     return `${prefijo}${String(n).padStart(4, '0')}`;
+  }
+
+  /** SAC-NNNN-CMEE-<año>: sigue al mayor número ya registrado ese año. */
+  private async generarNumeroProforma(anio: number): Promise<string> {
+    const existentes = await this.prisma.proforma.findMany({
+      where: { numero: { startsWith: 'SAC-', endsWith: `-CMEE-${anio}` } },
+      select: { numero: true },
+    });
+    const mayor = existentes.reduce(
+      (max, p) => Math.max(max, parseInt(p.numero.split('-')[1] ?? '', 10) || 0),
+      0,
+    );
+    return `SAC-${String(mayor + 1).padStart(4, '0')}-CMEE-${anio}`;
   }
 
   /** Reintenta el create cuando el número generado choca (carrera). */
@@ -353,9 +363,22 @@ export class FacturacionService {
     });
     if (!cliente) throw new NotFoundException('Cliente institucional no encontrado');
 
+    const { items, datos } = this.validarProforma(dto);
+
+    // Un número escrito a mano que ya existe no se reintenta: se avisa.
+    if (dto.numero) {
+      const repetida = await this.prisma.proforma.findUnique({
+        where: { numero: dto.numero },
+        select: { id: true },
+      });
+      if (repetida) {
+        throw new BadRequestException(`Ya existe la proforma ${dto.numero}.`);
+      }
+    }
+
     const archivo = file ? this.guardarArchivoProforma(file) : undefined;
 
-    return this.crearConNumeroUnico(
+    const creada = await this.crearConNumeroUnico(
       async () => dto.numero ?? (await this.generarNumeroSecuencia('proforma')),
       async (numero) =>
         this.prisma.proforma.create({
@@ -363,7 +386,8 @@ export class FacturacionService {
             numero,
             cliente_id: dto.cliente_id,
             fecha_emision: this.toDate(dto.fecha_emision) ?? new Date(),
-            monto: dto.monto,
+            ...datos,
+            items: { create: items },
             // Toda proforma nace EMITIDA; recién al vincularse a una orden de
             // trabajo pasa a ACEPTADA (ver recepcion-equipos.service.ts).
             estado: EstadoProforma.EMITIDA,
@@ -374,6 +398,145 @@ export class FacturacionService {
           include: PROFORMA_INCLUDE,
         }),
     );
+    return this.presentarProforma(creada);
+  }
+
+  /**
+   * Reglas comunes al crear y editar: datos obligatorios del cliente, ítems y
+   * totales (que siempre se calculan aquí).
+   */
+  private validarProforma(dto: CreateProformaDto) {
+    const obligatorios: [string | undefined, string][] = [
+      [dto.representante, 'representante'],
+      [dto.direccion, 'dirección'],
+      [dto.ruc, 'RUC'],
+      [dto.telefono, 'teléfono'],
+      [dto.email, 'e-mail'],
+    ];
+    const faltan = obligatorios.filter(([valor]) => !valor).map(([, nombre]) => nombre);
+    if (faltan.length > 0) {
+      throw new BadRequestException(`Faltan datos del cliente: ${faltan.join(', ')}.`);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dto.email as string)) {
+      throw new BadRequestException('El e-mail del cliente no es válido.');
+    }
+
+    const items = Array.isArray(dto.items) ? dto.items : [];
+    const itemValido = (i: (typeof items)[number]) =>
+      Number.isInteger(i?.cantidad) &&
+      i.cantidad > 0 &&
+      typeof i.descripcion === 'string' &&
+      i.descripcion.trim() !== '' &&
+      typeof i.precio_unitario === 'number' &&
+      Number.isFinite(i.precio_unitario) &&
+      i.precio_unitario >= 0;
+    if (items.length === 0 || !items.every(itemValido)) {
+      throw new BadRequestException(
+        'Agregue al menos un ítem con cantidad, descripción y valor unitario.',
+      );
+    }
+
+    const ivaPorcentaje = dto.iva_porcentaje ?? 15;
+    if (!(ivaPorcentaje >= 0 && ivaPorcentaje <= 100)) {
+      throw new BadRequestException('El porcentaje de IVA no es válido.');
+    }
+    const redondear = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const subtotal = redondear(
+      items.reduce((suma, i) => suma + i.cantidad * i.precio_unitario, 0),
+    );
+    const iva = redondear((subtotal * ivaPorcentaje) / 100);
+
+    return {
+      items: items.map((i, indice) => ({
+        orden: indice + 1,
+        cantidad: i.cantidad,
+        descripcion: i.descripcion.trim(),
+        precio_unitario: i.precio_unitario,
+      })),
+      // null (y no undefined) para que al editar se puedan vaciar los opcionales.
+      datos: {
+        cliente_id: dto.cliente_id,
+        representante: dto.representante,
+        direccion: dto.direccion,
+        ruc: dto.ruc,
+        telefono: dto.telefono,
+        fax: dto.fax ?? null,
+        email: dto.email,
+        iva_porcentaje: ivaPorcentaje,
+        subtotal,
+        iva,
+        monto: redondear(subtotal + iva),
+        observaciones: dto.observaciones ?? null,
+        firma_servicio_cliente: dto.firma_servicio_cliente ?? null,
+        firma_jefe_sec: dto.firma_jefe_sec ?? null,
+      },
+    };
+  }
+
+  async editarProforma(id: number, dto: CreateProformaDto, file?: Express.Multer.File) {
+    const actual = await this.findOneProforma(id);
+    if (dto.cliente_id !== actual.cliente_id) {
+      // Las órdenes vinculadas son de ese cliente: no puede cambiar.
+      if (actual.ordenes_trabajo.length > 0) {
+        throw new BadRequestException(
+          'No se puede cambiar el cliente de una proforma con órdenes de trabajo vinculadas.',
+        );
+      }
+      const cliente = await this.prisma.clienteInstitucional.findUnique({
+        where: { id: dto.cliente_id },
+      });
+      if (!cliente) throw new NotFoundException('Cliente institucional no encontrado');
+    }
+    const { items, datos } = this.validarProforma(dto);
+
+    const numero = dto.numero ?? actual.numero;
+    if (numero !== actual.numero) {
+      const repetida = await this.prisma.proforma.findUnique({
+        where: { numero },
+        select: { id: true },
+      });
+      if (repetida) throw new BadRequestException(`Ya existe la proforma ${numero}.`);
+    }
+
+    // Sin archivo nuevo se conserva el adjunto que ya tenía.
+    const archivo = file ? this.guardarArchivoProforma(file) : undefined;
+
+    const [editada] = await this.prisma.$transaction([
+      this.prisma.proforma.update({
+        where: { id },
+        data: {
+          ...datos,
+          numero,
+          fecha_emision: this.toDate(dto.fecha_emision),
+          archivo: archivo?.ruta,
+          archivo_nombre: archivo?.original,
+          items: { deleteMany: {}, create: items },
+        },
+        include: PROFORMA_INCLUDE,
+      }),
+      // La orden guarda una copia del número: se mantiene igual.
+      this.prisma.ordenTrabajo.updateMany({
+        where: { proforma_id: id },
+        data: { n_proforma: numero },
+      }),
+    ]);
+    if (archivo) this.borrarArchivo(actual.archivo);
+    return this.presentarProforma(editada);
+  }
+
+  /** Convierte los Decimal de la proforma y sus ítems a número. */
+  private presentarProforma<
+    T extends Prisma.ProformaGetPayload<{ include: typeof PROFORMA_INCLUDE }>,
+  >(p: T) {
+    const opcional = (v: Prisma.Decimal | null) => (v === null ? null : this.n(v));
+    return {
+      ...p,
+      monto: this.n(p.monto),
+      subtotal: opcional(p.subtotal),
+      iva: opcional(p.iva),
+      iva_porcentaje: opcional(p.iva_porcentaje),
+      items: p.items.map((i) => ({ ...i, precio_unitario: this.n(i.precio_unitario) })),
+    };
   }
 
   async findAllProformas() {
@@ -381,7 +544,7 @@ export class FacturacionService {
       include: PROFORMA_INCLUDE,
       orderBy: { fecha_emision: 'desc' },
     });
-    return proformas.map((p) => ({ ...p, monto: this.n(p.monto) }));
+    return proformas.map((p) => this.presentarProforma(p));
   }
 
   async findOneProforma(id: number) {
@@ -390,7 +553,7 @@ export class FacturacionService {
       include: PROFORMA_INCLUDE,
     });
     if (!proforma) throw new NotFoundException(`Proforma ${id} no encontrada`);
-    return { ...proforma, monto: this.n(proforma.monto) };
+    return this.presentarProforma(proforma);
   }
 
   /** Ruta física y nombre original del archivo adjunto de una proforma. */
