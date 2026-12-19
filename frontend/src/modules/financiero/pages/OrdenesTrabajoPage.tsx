@@ -158,16 +158,16 @@ export default function OrdenesTrabajoPage() {
     },
   });
 
-  // Índice orden de trabajo → factura. Si una orden originó más de una factura
-  // (re-facturación), se conserva la de mayor id (la más reciente) para abrir
-  // su detalle.
+  // Índice orden de trabajo → sus facturas (una orden puede tener varias).
   const facturaPorOrden = useMemo(() => {
-    const mapa = new Map<number, FacturaResumen>();
+    const mapa = new Map<number, FacturaResumen[]>();
     for (const factura of facturas) {
       const ordenId = factura.orden_trabajo?.id;
       if (!ordenId) continue;
-      const actual = mapa.get(ordenId);
-      if (!actual || factura.id > actual.id) mapa.set(ordenId, factura);
+      mapa.set(
+        ordenId,
+        [...(mapa.get(ordenId) ?? []), factura].sort((a, b) => a.id - b.id),
+      );
     }
     return mapa;
   }, [facturas]);
@@ -309,7 +309,7 @@ export default function OrdenesTrabajoPage() {
               ) : ordenesFiltradas.length > 0 ? (
                 ordenesFiltradas.map((orden) => {
                   const facturable = esOrdenFacturable(orden);
-                  const facturaEmitida = facturaPorOrden.get(orden.id);
+                  const emitidas = facturaPorOrden.get(orden.id) ?? [];
                   const rep = estadoRepresentativo(orden);
                   const distintos = new Set(
                     (orden.equipos ?? []).map((e) => e.estado),
@@ -382,35 +382,39 @@ export default function OrdenesTrabajoPage() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-center">
-                        {facturaEmitida ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              navigate(`/financiero/facturas/${facturaEmitida.id}`)
-                            }
-                            title={`Ver el detalle de la factura ${facturaEmitida.numero}`}
-                            className="border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            Facturado
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!facturable}
-                            onClick={() => setOrdenAFacturar(orden)}
-                            title={
-                              facturable
-                                ? 'Registrar la factura de esta orden'
-                                : 'La factura se habilita cuando todos los equipos de la orden estén FINALIZADO'
-                            }
-                          >
-                            <Receipt className="h-4 w-4" />
-                            Facturar
-                          </Button>
-                        )}
+                        <div className="flex items-center justify-center gap-1.5">
+                          {emitidas.map((f) => (
+                            <Button
+                              key={f.id}
+                              variant="outline"
+                              size="sm"
+                              onClick={() => navigate(`/financiero/facturas/${f.id}`)}
+                              title={`Ver el detalle de la factura ${f.numero}`}
+                              className="border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              {emitidas.length > 1 ? f.numero : 'Facturado'}
+                            </Button>
+                          ))}
+                          {(emitidas.length === 0 || facturable) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={!facturable}
+                              onClick={() => setOrdenAFacturar(orden)}
+                              title={
+                                facturable
+                                  ? emitidas.length
+                                    ? 'Registrar otra factura de esta orden'
+                                    : 'Registrar la factura de esta orden'
+                                  : 'La factura se habilita cuando todos los equipos de la orden estén FINALIZADO'
+                              }
+                            >
+                              <Receipt className="h-4 w-4" />
+                              {emitidas.length ? 'Otra' : 'Facturar'}
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

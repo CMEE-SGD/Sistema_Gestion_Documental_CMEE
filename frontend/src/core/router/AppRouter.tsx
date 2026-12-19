@@ -137,6 +137,7 @@ import DetallePrestamoPage from '../../modules/inventario/pages/DetallePrestamoP
 // --- PÚBLICO (sin sesión) ---
 import VerificarCertificadoPage from '../../modules/publico/pages/VerificarCertificadoPage';
 import VerificarDocumentoPage from '../../modules/publico/pages/VerificarDocumentoPage';
+import VerificarProformaPage from '../../modules/publico/pages/VerificarProformaPage';
 import FirmarActaPublicaPage from '../../modules/publico/pages/FirmarActaPublicaPage';
 import VerificarActaPage from '../../modules/publico/pages/VerificarActaPage';
 
@@ -151,6 +152,7 @@ const AppContenido = () => {
         <Route path="/espera" element={<AccesoPendientePage />} />
         <Route path="/verificar/:codigo" element={<VerificarCertificadoPage />} />
         <Route path="/verificar-documento/:codigo" element={<VerificarDocumentoPage />} />
+        <Route path="/verificar-proforma/:codigo" element={<VerificarProformaPage />} />
         <Route path="/firmar-acta/:token" element={<FirmarActaPublicaPage />} />
         <Route path="/verificar-acta/:codigo" element={<VerificarActaPage />} />
 

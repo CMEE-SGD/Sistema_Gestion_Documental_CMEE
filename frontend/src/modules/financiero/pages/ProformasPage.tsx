@@ -9,6 +9,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CheckCircle2,
+  FileSignature,
   FileText,
   Loader2,
   Paperclip,
@@ -24,9 +26,11 @@ import ProformaFormModal, {
   type ClienteProforma,
   type NuevaProforma,
 } from '../components/ProformaFormModal';
+import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
 import {
   generarProformaPdf,
   type ProformaPdfDatos,
+  type RolFirmaProforma,
 } from '../../../shared/utils/proformaPdf';
 import { mostrarPdf, prepararVentanaPdf } from '../../../shared/utils/notaEntregaPdf';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
@@ -74,6 +78,14 @@ interface Proforma {
   iva: number | null;
   firma_servicio_cliente: string | null;
   firma_jefe_sec: string | null;
+  updatedAt: string;
+  codigo_verificacion: string;
+  firmas: {
+    id: number;
+    rol: RolFirmaProforma;
+    certificado_titular: string;
+    createdAt: string;
+  }[];
   items: {
     id: number;
     cantidad: number;
@@ -288,7 +300,9 @@ export default function ProformasPage() {
   const guardarEdicion = async (id: number, datos: NuevaProforma) => {
     const motivo = await pedirMotivo({
       title: 'Editar proforma',
-      message: 'Indique el motivo de la modificación.',
+      message: proformas.find((p) => p.id === id)?.firmas?.length
+        ? 'La proforma ya tiene firmas: al guardar se anulan y habrá que firmarla otra vez. Indique el motivo de la modificación.'
+        : 'Indique el motivo de la modificación.',
       confirmLabel: 'Guardar cambios',
     });
     if (!motivo) return;
@@ -622,16 +636,34 @@ function ModalDetalleProforma({
 }) {
   const { alert } = useAlert();
   const [generando, setGenerando] = useState(false);
+  const [firmando, setFirmando] = useState(false);
+  const queryClient = useQueryClient();
+  const firmas = proforma.firmas ?? [];
+  const firmaDe = (rol: RolFirmaProforma) => firmas.find((f) => f.rol === rol);
+  // Primero firma Servicio al Cliente y después el Jefe del SEC y REM.
+  const siguiente = (['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).find((r) => !firmaDe(r));
+  const nombreDe = (rol: RolFirmaProforma) =>
+    (rol === 'SERVICIO_CLIENTE'
+      ? proforma.firma_servicio_cliente
+      : proforma.firma_jefe_sec) ?? '';
 
   const verPdf = async () => {
     const ventana = prepararVentanaPdf();
     setGenerando(true);
     try {
-      const bytes = await generarProformaPdf(datosPdf(proforma));
+      const bytes = firmas.length
+        ? new Uint8Array(
+            (
+              await api.get(`/facturacion/proformas/${proforma.id}/pdf-firmado`, {
+                responseType: 'arraybuffer',
+              })
+            ).data as ArrayBuffer,
+          )
+        : await generarProformaPdf(datosPdf(proforma));
       mostrarPdf(bytes, `${proforma.numero}.pdf`, ventana);
     } catch {
       ventana?.close();
-      void alert({ message: 'No se pudo generar el PDF de la proforma.' });
+      void alert({ message: 'No se pudo abrir el PDF de la proforma.' });
     } finally {
       setGenerando(false);
     }
@@ -736,6 +768,33 @@ function ModalDetalleProforma({
                 </div>
               </>
             )}
+            {proforma.items.length > 0 && (
+              <div className="sm:col-span-2">
+                <dt className={labelCls}>Firmas electrónicas</dt>
+                <dd>
+                  <ul className="divide-y divide-slate-200 rounded-md border border-slate-200">
+                    {(['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).map((rol) => {
+                      const hecha = firmaDe(rol);
+                      return (
+                        <li key={rol} className="flex flex-wrap justify-between gap-2 px-2 py-1.5">
+                          <span>{ROL_FIRMA_LABEL[rol]}</span>
+                          {hecha ? (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-4 w-4" />
+                              {hecha.certificado_titular} · {fmtFecha(hecha.createdAt)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Pendiente{nombreDe(rol) && `: ${nombreDe(rol)}`}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </dd>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <dt className={labelCls}>Observaciones</dt>
               <dd className="whitespace-pre-wrap">
@@ -761,7 +820,25 @@ function ModalDetalleProforma({
               </dd>
             </div>
           </dl>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            {onEditar &&
+              siguiente &&
+              proforma.items.length > 0 &&
+              proforma.estado !== 'CANCELADA' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    nombreDe(siguiente)
+                      ? setFirmando(true)
+                      : void alert({
+                          message: `Edite la proforma y escriba el nombre de quien firma como ${ROL_FIRMA_LABEL[siguiente]}.`,
+                        })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-600 bg-white px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  <FileSignature className="h-4 w-4" /> Firmar
+                </button>
+              )}
             {onEditar && (
               <button
                 type="button"
@@ -796,6 +873,19 @@ function ModalDetalleProforma({
           </div>
         </div>
       </div>
+      {firmando && siguiente && (
+        <FirmarProformaModal
+          proformaId={proforma.id}
+          version={proforma.updatedAt}
+          rol={siguiente}
+          codigoVerificacion={proforma.codigo_verificacion}
+          firmante={nombreDe(siguiente)}
+          yaFirmada={firmas.length > 0}
+          datos={datosPdf(proforma)}
+          onClose={() => setFirmando(false)}
+          onFirmada={() => queryClient.invalidateQueries({ queryKey: ['proformas'] })}
+        />
+      )}
     </div>
   );
 }

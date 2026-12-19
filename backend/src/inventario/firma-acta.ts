@@ -68,7 +68,7 @@ export function comprobarPdfFirmado(
     const anterior = Buffer.from(opciones.anterior);
     if (pdf.length <= anterior.length || !pdf.subarray(0, anterior.length).equals(anterior)) {
       throw new BadRequestException(
-        'El documento no corresponde al acta firmada. Firme sobre la versión que entrega el sistema.',
+        'El documento no corresponde a la versión ya firmada. Firme sobre la versión que entrega el sistema.',
       );
     }
   }

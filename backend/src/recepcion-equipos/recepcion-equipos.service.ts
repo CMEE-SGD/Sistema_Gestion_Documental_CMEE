@@ -1,3 +1,4 @@
+import { repartirComprobante } from '../facturacion/repartir-comprobante';
 import {
   Injectable,
   BadRequestException,
@@ -345,15 +346,8 @@ export class RecepcionEquiposService {
     });
 
     // Si la orden ya está facturada (pago posterior de una orden a crédito),
-    // la factura recibe el comprobante y lo cuenta como cobro.
-    await this.prisma.factura.updateMany({
-      where: { orden_trabajo_id: ordenId },
-      data: {
-        comprobante_ruta: actualizada.comprobante_ruta,
-        comprobante_nombre: actualizada.comprobante_nombre,
-        monto_comprobante: actualizada.monto_comprobante,
-      },
-    });
+    // sus facturas reciben el comprobante y lo cuentan como cobro.
+    await repartirComprobante(this.prisma, ordenId);
 
     if (file && orden.comprobante_ruta && orden.comprobante_ruta !== ruta) {
       try {
@@ -1684,7 +1678,7 @@ export class RecepcionEquiposService {
             certificados: { select: { id: true }, take: 1 },
           },
         },
-        facturas: { select: { numero: true }, orderBy: { id: 'desc' }, take: 1 },
+        facturas: { select: { numero: true }, orderBy: { id: 'asc' } },
         nota_entrega: { include: { equipos: { orderBy: { orden: 'asc' } } } },
       },
     });
@@ -1719,7 +1713,7 @@ export class RecepcionEquiposService {
       envio_ciudad: '',
       envio_guia: '',
       envio_fecha: '',
-      envio_factura_cmee: orden.facturas[0]?.numero ?? '',
+      envio_factura_cmee: orden.facturas.map((f) => f.numero).join(', ').slice(0, 50),
       cliente_firma_nombre: '',
       cliente_firma_ci: '',
       cmee_firma_nombre: entrega.nombre,

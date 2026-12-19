@@ -168,6 +168,7 @@ export default function FacturasPage() {
         monto_comprobante?: number | string | null;
         condicion_pago?: 'CONTADO' | 'CREDITO' | 'SIN_COSTO' | null;
         monto_sin_iva?: number | string | null;
+        facturas?: { id: number; numero: string; total: number | string }[];
         cliente?: { id: number; nombre: string };
         equipos?: Array<{
           id: number;
@@ -374,7 +375,9 @@ export default function FacturasPage() {
               >
                 {ordenContextoData
                   ? contextoOrdenFacturable
-                    ? `La factura quedará vinculada a la Orden #${ordenContextoData.orden_trabajo_fisica} de ${ordenContextoData.cliente?.nombre ?? 'su cliente'}. Todos sus equipos están en FINALIZADO.`
+                    ? ordenContextoData.facturas?.length
+                      ? `La Orden #${ordenContextoData.orden_trabajo_fisica} ya tiene ${ordenContextoData.facturas.length} factura(s): ${ordenContextoData.facturas.map((f) => `${f.numero} (${fmtMoneda(Number(f.total))})`).join(", ")}. Registre solo lo que falta facturar y quite del detalle lo ya cobrado.`
+                      : `La factura quedará vinculada a la Orden #${ordenContextoData.orden_trabajo_fisica} de ${ordenContextoData.cliente?.nombre ?? 'su cliente'}. Todos sus equipos están en FINALIZADO.`
                     : `La Orden #${ordenContextoData.orden_trabajo_fisica} tiene equipos que aún no están en FINALIZADO. El sistema rechazará la factura hasta completarlos.`
                   : 'Cargando datos de la orden vinculada…'}
               </p>
@@ -556,12 +559,14 @@ export default function FacturasPage() {
           ordenFisica={ordenContextoData?.orden_trabajo_fisica}
           clienteNombre={ordenContextoData?.cliente?.nombre}
           montoComprobante={
+            !ordenContextoData?.facturas?.length &&
             ordenContextoData?.monto_comprobante != null
               ? Number(ordenContextoData.monto_comprobante)
               : null
           }
           comprobanteRuta={ordenContextoData?.comprobante_ruta}
           montoSinIva={
+            !ordenContextoData?.facturas?.length &&
             ordenContextoData?.condicion_pago === 'CREDITO' &&
             ordenContextoData?.monto_sin_iva != null
               ? Number(ordenContextoData.monto_sin_iva)
@@ -593,6 +598,7 @@ export default function FacturasPage() {
           ordenFisica={ordenContextoData?.orden_trabajo_fisica}
           equiposIniciales={ordenContextoData?.equipos}
           montoComprobante={
+            !ordenContextoData?.facturas?.length &&
             ordenContextoData?.monto_comprobante != null
               ? Number(ordenContextoData.monto_comprobante)
               : null
@@ -769,6 +775,7 @@ function ModalImportarXml({
         message: `Factura ${factura.numero} importada correctamente desde el XML.`,
       });
       queryClient.invalidateQueries({ queryKey: ['facturas'] });
+      queryClient.removeQueries({ queryKey: ['orden-factura-contexto'] });
       onImportado();
     },
     onError: (err: unknown) => {
@@ -984,6 +991,7 @@ function ModalFacturaManual({
     onSuccess: () => {
       toast({ message: 'Factura registrada correctamente.' });
       queryClient.invalidateQueries({ queryKey: ['facturas'] });
+      queryClient.removeQueries({ queryKey: ['orden-factura-contexto'] });
       onCreada();
     },
     onError: (err: unknown) => {

@@ -1701,7 +1701,11 @@ model Proforma {
   firma_servicio_cliente String?  @db.VarChar(150)
   firma_jefe_sec         String?  @db.VarChar(150)
 
+  /// Va en el QR del sello de firma (página pública de verificación).
+  codigo_verificacion String @unique @default(cuid()) @db.VarChar(40)
+
   items           ProformaItem[]
+  firmas          ProformaFirma[]
   ordenes_trabajo OrdenTrabajo[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -1709,6 +1713,33 @@ model Proforma {
 
   @@index([cliente_id])
   @@map("proformas")
+}
+
+enum RolFirmaProforma {
+  SERVICIO_CLIENTE
+  JEFE_SEC
+}
+
+/// Cada firma electrónica de una proforma guarda el PDF tal como quedó al
+/// firmar; el de la última firma es el documento vigente. Editar la proforma
+/// borra las firmas.
+model ProformaFirma {
+  id          Int              @id @default(autoincrement())
+  proforma_id Int
+  proforma    Proforma         @relation(fields: [proforma_id], references: [id], onDelete: Cascade)
+  rol         RolFirmaProforma
+
+  certificado_titular      String @db.VarChar(200)
+  certificado_emisor       String @db.VarChar(200)
+  certificado_numero_serie String @db.VarChar(100)
+  hash_documento           String @db.VarChar(64)
+  pdf                      Bytes
+
+  firmado_por_id Int?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([proforma_id, rol])
+  @@map("proforma_firmas")
 }
 
 model ProformaItem {

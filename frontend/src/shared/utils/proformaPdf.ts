@@ -7,6 +7,10 @@
 import logoUrl from '../../assets/LOGO_CENTRO.png';
 import logoEspeUrl from '../../assets/LOGO_ESPE_STORE.png';
 import { montoEnLetras } from './montoEnLetras';
+import type { PosicionFirma } from '../components/organisms/SelectorPosicionFirma';
+
+export type RolFirmaProforma = 'SERVICIO_CLIENTE' | 'JEFE_SEC';
+export type PosicionesFirmaProforma = Record<RolFirmaProforma, PosicionFirma>;
 
 export interface ProformaPdfDatos {
   numero: string;
@@ -72,7 +76,11 @@ async function imagenLigera(url: string, anchoMax: number): Promise<ArrayBuffer>
 const cifra = (n: number) =>
   n.toLocaleString('es-EC', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
-export async function generarProformaPdf(datos: ProformaPdfDatos): Promise<Uint8Array> {
+export async function generarProformaPdf(
+  datos: ProformaPdfDatos,
+  /** Recibe dónde va el sello de cada firma electrónica. */
+  alUbicarFirmas?: (posiciones: PosicionesFirmaProforma) => void,
+): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
 
   const pdf = await PDFDocument.create();
@@ -358,21 +366,30 @@ export async function generarProformaPdf(datos: ProformaPdfDatos): Promise<Uint8
   y += lineasNotas.length * 9 + 6;
 
   // ---- firmas ----
-  reservar(100);
+  reservar(120);
   const firma = (titulo: string, nombre: string, x: number) => {
     texto(titulo, 0, y + 14, { centro: [x, x + 180] });
     page.drawLine({
-      start: { x: x + 20, y: H - y - 54 },
-      end: { x: x + 160, y: H - y - 54 },
+      start: { x: x + 20, y: H - y - 74 },
+      end: { x: x + 160, y: H - y - 74 },
       thickness: 0.6,
       color: NEGRO,
     });
-    texto(nombre, 0, y + 64, { centro: [x, x + 180], max: 180 });
-    texto('SGOP. DE COM', 0, y + 74, { f: negrita, centro: [x, x + 180] });
+    texto(nombre, 0, y + 84, { centro: [x, x + 180], max: 180 });
+    texto('SGOP. DE COM', 0, y + 94, { f: negrita, centro: [x, x + 180] });
   };
   firma('SERVICIO AL CLIENTE', datos.firma_servicio_cliente, MI + 30);
   firma('JEFE DEL SEC Y REM', datos.firma_jefe_sec, MD - 210);
-  y += 88;
+  // El sello ocupa el hueco entre el título y la línea de cada firma.
+  const sello = (x: number): PosicionFirma => ({
+    pagina: pdf.getPageCount() - 1,
+    x: x + 10,
+    y: H - y - 18,
+    ancho: 160,
+    alto: 54,
+  });
+  alUbicarFirmas?.({ SERVICIO_CLIENTE: sello(MI + 30), JEFE_SEC: sello(MD - 210) });
+  y += 108;
 
   texto('Dirección: Av. Los Pinos y Manuel Cabeza de Vaca    Tlf. 2414-432    Fax: 3285-202', 0, y, {
     centro: [MI, MD],

@@ -140,6 +140,47 @@ export class FacturacionController {
     };
   }
 
+  @Get('proformas/:id/pdf-firmado')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 1 },
+    { app: 'Recepcion Equipos', level: 1 },
+  ])
+  async verPdfFirmado(@Param('id', ParseIntPipe) id: number, @Res() res: any) {
+    const { pdf, nombre } = await this.facturacionService.pdfFirmadoProforma(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+    );
+    res.send(pdf);
+  }
+
+  @Post('proformas/:id/firmar')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 4 },
+    { app: 'Recepcion Equipos', level: 4 },
+  ])
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  firmarProforma(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: Record<string, string>,
+    @Req() req: any,
+  ) {
+    return this.facturacionService.firmarProforma(
+      id,
+      body?.rol,
+      body?.version,
+      file,
+      req.user?.persona_id ?? null,
+    );
+  }
+
   @Get('proformas/:id/archivo')
   @RequireAccess([
     { app: 'Gestion Financiera', level: 1 },
