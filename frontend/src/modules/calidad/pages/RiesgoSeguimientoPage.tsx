@@ -7,6 +7,8 @@ import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { encodeId, decodeId } from '../../../shared/utils/ids';
 
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const TRATAMIENTOS = [
     { value: 'EVITAR', label: 'Evitar' },
     { value: 'REDUCIR', label: 'Reducir' },
@@ -45,10 +47,9 @@ const RespSection = ({ title, items, personas, onChange, onAdd, onRemove }: {
             <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-2 p-2 bg-gray-50 rounded-md border border-gray-200">
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-gray-500">Nombre</label>
-                    <select
+                    <SelectBuscable
                         value={r.nombre || ''}
-                        onChange={e => {
-                            const fullName = e.target.value;
+                        onChange={fullName => {
                             if (!fullName) {
                                 onChange(idx, 'nombre', '');
                                 onChange(idx, 'cargo', '');
@@ -62,13 +63,10 @@ const RespSection = ({ title, items, personas, onChange, onAdd, onRemove }: {
                                 onChange(idx, 'cargo', cargo);
                             }
                         }}
+                        options={personas.map(p => ({ value: `${p.nombre} ${p.apellidos}`, label: `${p.nombre} ${p.apellidos}` }))}
+                        placeholder="Escriba para buscar a la persona..."
                         className={inputCls}
-                    >
-                        <option value="">— Seleccionar persona —</option>
-                        {personas.map(p => (
-                            <option key={p.id} value={`${p.nombre} ${p.apellidos}`}>{p.nombre} {p.apellidos}</option>
-                        ))}
-                    </select>
+                        />
                 </div>
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-gray-500">Cargo</label>
@@ -77,7 +75,7 @@ const RespSection = ({ title, items, personas, onChange, onAdd, onRemove }: {
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-gray-500">Fecha</label>
                     <div className="flex gap-2">
-                        <input type="date" value={r.fecha} onChange={e => onChange(idx, 'fecha', e.target.value)} className={inputCls} />
+                        <CampoFecha value={r.fecha} onChange={e => onChange(idx, 'fecha', e.target.value)} className={inputCls} />
                         <button type="button" onClick={() => onRemove(idx)} className="px-2 text-red-400 hover:text-red-600 transition-colors">
                             <Trash2 className="w-4 h-4" />
                         </button>
@@ -166,7 +164,7 @@ export const RiesgoSeguimientoPage = () => {
     }, [id, seccion]);
 
     useEffect(() => {
-        api.get('/personas').then(r => setPersonas(r.data)).catch(() => {});
+        api.get('/personas/selector').then(r => setPersonas(r.data)).catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -295,7 +293,7 @@ export const RiesgoSeguimientoPage = () => {
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-gray-700">Fecha límite</label>
-                        <input type="date" name="fecha_limite" value={form.fecha_limite} onChange={handleChange} className={inputCls} />
+                        <CampoFecha name="fecha_limite" value={form.fecha_limite} onChange={handleChange} className={inputCls} />
                     </div>
                     <div className="flex flex-col gap-1.5 md:col-span-2">
                         <label className="text-sm font-medium text-gray-700">Acciones del plan</label>
@@ -320,19 +318,16 @@ export const RiesgoSeguimientoPage = () => {
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-gray-700">Fecha de cierre</label>
-                        <input type="date" name="cierre_fecha" value={form.cierre_fecha} onChange={handleChange} className={inputCls} />
+                        <CampoFecha name="cierre_fecha" value={form.cierre_fecha} onChange={handleChange} className={inputCls} />
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <label className="text-sm font-medium text-gray-700">Cerrada por</label>
-                        <select value={cerradaPorId} onChange={e => {
-                          const pid = Number(e.target.value);
+                        <SelectBuscable value={cerradaPorId === '' ? '' : String(cerradaPorId)} onChange={v => {
+                          const pid = Number(v);
                           if (!pid) { setCerradaPorId(''); setForm((prev: any) => ({ ...prev, cerrada_por: '' })); return; }
                           const p = personas.find(x => x.id === pid);
                           if (p) { setCerradaPorId(pid); setForm((prev: any) => ({ ...prev, cerrada_por: `${p.nombre} ${p.apellidos}` })); }
-                        }} className={`${inputCls} bg-white`}>
-                          <option value="">— Seleccionar persona —</option>
-                          {personas.map(p => <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>)}
-                        </select>
+                        }} options={personas.map(p => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos}` }))} placeholder="Escriba para buscar a la persona..." className={`${inputCls} bg-white`} />
                     </div>
                     {renderResponsables()}
                 </div>

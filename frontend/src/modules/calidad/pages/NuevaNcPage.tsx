@@ -18,8 +18,8 @@ export const NuevaNcPage = () => {
     const [loadingData, setLoadingData] = useState(!!ncId);
     const [archivo, setArchivo] = useState<File | null>(null);
     const [archivoActual, setArchivoActual] = useState<string | null>(null);
-    const [codigoActual, setCodigoActual] = useState<string | null>(null);
-    const [siguienteNumero, setSiguienteNumero] = useState<number | null>(null);
+    const [quitarActual, setQuitarActual] = useState(false);
+    const inputArchivo = useRef<HTMLInputElement>(null);
     const hallazgoRef = useRef<HTMLTextAreaElement>(null);
     const evidenciaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -29,6 +29,7 @@ export const NuevaNcPage = () => {
     };
 
     const [formData, setFormData] = useState({
+        codigo: '',
         categoria: 'NC',
         requisito: '',
         hallazgo: '',
@@ -38,20 +39,12 @@ export const NuevaNcPage = () => {
     });
 
     useEffect(() => {
-        if (ncId) return;
-        api.get('/calidad/no-conformidades/siguiente-numero', {
-            params: auditoriaId ? { auditoria_id: auditoriaId } : {},
-        })
-            .then(res => setSiguienteNumero(res.data))
-            .catch(() => setSiguienteNumero(null));
-    }, [ncId, auditoriaId]);
-
-    useEffect(() => {
         if (!ncId) return;
         api.get(`/calidad/no-conformidades/${ncId}`)
             .then(res => {
                 const nc = res.data;
                 setFormData({
+                    codigo: nc.codigo || '',
                     categoria: nc.categoria || 'NC',
                     requisito: nc.requisito || '',
                     hallazgo: nc.hallazgo,
@@ -59,7 +52,6 @@ export const NuevaNcPage = () => {
                     aceptada_oec: nc.aceptada_oec,
                     reiterada: nc.reiterada,
                 });
-                setCodigoActual(nc.codigo);
                 if (nc.archivo) setArchivoActual(nc.archivo);
                 setLoadingData(false);
                 setTimeout(() => {
@@ -80,6 +72,10 @@ export const NuevaNcPage = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!formData.codigo.trim()) {
+            await alert({ message: 'Complete el campo obligatorio: Número.' });
+            return;
+        }
         if (!formData.hallazgo.trim()) {
             await alert({ message: 'Complete el campo obligatorio: Hallazgo.' });
             return;
@@ -90,6 +86,7 @@ export const NuevaNcPage = () => {
             (Object.keys(formData) as (keyof typeof formData)[]).forEach(key => fd.append(key, String(formData[key])));
             if (auditoriaId) fd.append('auditoria_id', String(auditoriaId));
             if (archivo) fd.append('archivo', archivo);
+            else if (quitarActual) fd.append('archivo', '');
             if (ncId) {
                 // Solo al EDITAR una no conformidad existente; si cancela, el
                 // `finally` vuelve a habilitar el formulario.
@@ -125,10 +122,8 @@ export const NuevaNcPage = () => {
             <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex flex-col gap-4">
                 <div className="flex items-end gap-4">
                     <div className="flex flex-col gap-1 w-28">
-                        <label className="text-xs font-semibold text-gray-700">Número</label>
-                        <div className="border border-gray-300 rounded px-2 py-1.5 text-sm font-semibold text-blue-700 bg-blue-50 text-center">
-                            {ncId ? (codigoActual || '—') : (siguienteNumero ?? '—')}
-                        </div>
+                        <label className="text-xs font-semibold text-gray-700">Número <span className="text-red-500">*</span></label>
+                        <input type="text" name="codigo" required maxLength={30} value={formData.codigo} onChange={handleChange} className="border border-gray-300 rounded px-2 py-1.5 text-sm font-semibold text-center outline-none focus:ring-2 focus:ring-blue-500" placeholder="Ej: 1" />
                     </div>
                     <div className="flex flex-col gap-1">
                         <label className="text-xs font-semibold text-gray-700">Categoría</label>
@@ -159,11 +154,22 @@ export const NuevaNcPage = () => {
 
                 <div className="flex flex-col gap-1">
                     <label className="text-xs font-semibold text-gray-700">Adjuntar archivo</label>
-                    <input type="file" onChange={e => setArchivo(e.target.files?.[0] || null)} className="text-xs text-gray-600 file:mr-2 file:py-1.5 file:px-4 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+                    <input ref={inputArchivo} type="file" onChange={e => setArchivo(e.target.files?.[0] || null)} className="text-xs text-gray-600 file:mr-2 file:py-1.5 file:px-4 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
                     {archivo ? (
-                        <p className="text-xs text-gray-500">Seleccionado: {archivo.name}</p>
-                    ) : archivoActual ? (
-                        <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                        <div className="flex items-center gap-3">
+                            <p className="text-xs text-gray-500">Seleccionado: {archivo.name}</p>
+                            <button type="button" onClick={() => { setArchivo(null); if (inputArchivo.current) inputArchivo.current.value = ''; }} className="text-xs text-red-600 hover:text-red-800">Eliminar archivo</button>
+                        </div>
+                    ) : archivoActual && !quitarActual ? (
+                        <div className="flex items-center gap-3">
+                            <a href={buildFileUrl(archivoActual) ?? undefined} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:text-blue-800 underline">Ver archivo actual</a>
+                            <button type="button" onClick={() => setQuitarActual(true)} className="text-xs text-red-600 hover:text-red-800">Eliminar archivo</button>
+                        </div>
+                    ) : quitarActual ? (
+                        <div className="flex items-center gap-3">
+                            <p className="text-xs text-amber-700">El archivo se eliminará al guardar.</p>
+                            <button type="button" onClick={() => setQuitarActual(false)} className="text-xs text-blue-600 hover:text-blue-800">Deshacer</button>
+                        </div>
                     ) : null}
                 </div>
 

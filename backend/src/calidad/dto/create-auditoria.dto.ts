@@ -1,11 +1,18 @@
-import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, IsEnum, IsDateString, IsBoolean, Matches, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { TipoAuditoria, EstadoAuditoria, MotivoAuditoriaAdicional } from '@prisma/client';
 
 export class CreateAuditoriaDto {
+  // Lo escribe quien registra la auditoría. También da nombre a la carpeta de
+  // sus archivos, por eso no admite barras ni caracteres de ruta.
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
-  codigo?: string;
+  @IsNotEmpty({ message: 'El código de la auditoría es obligatorio' })
+  @MaxLength(50, { message: 'El código no puede superar 50 caracteres' })
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/, {
+    message: 'El código solo puede tener letras, números, espacios, puntos, guiones y guion bajo',
+  })
+  codigo: string;
 
   @IsEnum(TipoAuditoria)
   @IsOptional()
@@ -25,8 +32,14 @@ export class CreateAuditoriaDto {
 
   @IsInt()
   @IsOptional()
-  @Transform(({ value }) => (value ? Number(value) : value))
-  responsable_id?: number;
+  // El formulario es multipart: '' significa "sin persona del sistema".
+  @Transform(({ value }) => (value === '' ? null : value ? Number(value) : value))
+  responsable_id?: number | null;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  responsable_nombre?: string;
 
   @IsEnum(EstadoAuditoria)
   @IsOptional()
@@ -151,4 +164,9 @@ export class CreateAuditoriaDto {
   @IsString()
   @IsOptional()
   archivo_planificacion?: string;
+
+  // JSON con las rutas de planificación que se mantienen al editar.
+  @IsString()
+  @IsOptional()
+  archivos_conservados?: string;
 }

@@ -4,6 +4,7 @@ import * as crypto from 'crypto';
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -346,6 +347,15 @@ export class CertificadosService {
       .createHash('sha256')
       .update(pdfBuffer)
       .digest('hex');
+
+    // El navegador sube cada versión firmada con un nombre genérico
+    // ("certificado_firmado.pdf"). Se guarda en disco con el nombre original
+    // que puso el técnico, para que el archivo conserve su nombre en todo el
+    // flujo (también en el servidor).
+    const rutaFirmada = await this.renombrarConNombreOriginal(
+      file.path,
+      certificado.nombre_original_certificado,
+    );
     const firmanteId = user.isGod ? 1 : (personaId as number);
 
     const resultadoFirma = await this.prisma.$transaction(async (tx) => {
@@ -360,8 +370,8 @@ export class CertificadosService {
       await tx.certificado.update({
         where: { id: certificadoId },
         data: {
-          ruta_archivo_reporte: file.path,
-          ruta_archivo_certificado: file.path,
+          ruta_archivo_reporte: rutaFirmada,
+          ruta_archivo_certificado: rutaFirmada,
         },
       });
 
@@ -418,6 +428,156 @@ export class CertificadosService {
     return resultadoFirma;
   }
 
+  /**
+   * Renombra el PDF firmado recién subido a "<timestamp>_<nombre original>".
+   * Si algo falla, deja el archivo con el nombre con que llegó (la firma no
+   * depende del nombre del archivo).
+   */
+  private async renombrarConNombreOriginal(
+    rutaActual: string,
+    nombreOriginal: string | null | undefined,
+  ): Promise<string> {
+    if (!nombreOriginal) return rutaActual;
+    let seguro = nombreOriginal
+      .replace(/[\\/:*?"<>|\x00-\x1F]/g, '_')
+      .replace(/\s+/g, '_')
+      .slice(0, 180);
+    if (!seguro.toLowerCase().endsWith('.pdf')) seguro += '.pdf';
+    const destino = path.join(path.dirname(rutaActual), `${Date.now()}_${seguro}`);
+    try {
+      await fs.promises.rename(rutaActual, destino);
+      return destino;
+    } catch {
+      return rutaActual;
+    }
+  }
+
+  /**
+   * Ruta y nombre original del documento, sin chequeo de permisos. Solo para
+   * el enlace temporal de visualización, cuyo permiso ya se verificó al
+   * generarlo (ver controller: enlace y ver).
+   */
+  async rutaDocumento(id: number, tipo: 'reporte' | 'certificado') {
+    const certificado = await this.prisma.certificado.findUnique({
+      where: { id },
+      select: {
+        ruta_archivo_reporte: true,
+        ruta_archivo_certificado: true,
+        nombre_original_reporte: true,
+        nombre_original_certificado: true,
+      },
+    });
+    if (!certificado) {
+      throw new NotFoundException(`Certificado con ID ${id} no encontrado`);
+    }
+    return tipo === 'certificado'
+      ? {
+          filePath: path.resolve(certificado.ruta_archivo_certificado),
+          nombreOriginal: certificado.nombre_original_certificado,
+        }
+      : {
+          filePath: path.resolve(certificado.ruta_archivo_reporte),
+          nombreOriginal: certificado.nombre_original_reporte,
+        };
+  }
+
+  // ------------------------------------------------------------------------
+  // Control de descargas: cada persona recibe el certificado UNA sola vez; el
+  // Jefe del Departamento de Calidad, las veces que quiera.
+  // ------------------------------------------------------------------------
+
+  private normalizar(texto: string): string {
+    return texto
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  /**
+   * ¿Tiene la persona, entre sus puestos ACTIVOS, el de Jefe del Departamento
+   * de Calidad? Se revisan todos los puestos (no solo el primero), porque una
+   * persona puede tener varios. El administrador del sistema no tiene límite.
+   */
+  async esJefeCalidad(user: HydratedUser): Promise<boolean> {
+    if (user.isGod) return true;
+    if (!user.persona_id) return false;
+    const puestos = await this.prisma.personaPuesto.findMany({
+      where: { persona_id: user.persona_id, activo: true },
+      select: { puesto: { select: { nombre: true } } },
+    });
+    return puestos.some((p) => {
+      const n = this.normalizar(p.puesto?.nombre ?? '');
+      return n.includes('jefe') && n.includes('calidad');
+    });
+  }
+
+  private async yaDescargado(certificadoId: number, user: HydratedUser) {
+    if (!user.persona_id) return false;
+    const previa = await this.prisma.descargaCertificado.findFirst({
+      where: { certificado_id: certificadoId, persona_id: user.persona_id },
+      select: { id: true },
+    });
+    return !!previa;
+  }
+
+  /** Para el frontend: si puede abrirlo sin límite y si ya usó su única vez. */
+  async estadoDescarga(certificadoId: number, user: HydratedUser) {
+    const ilimitado = await this.esJefeCalidad(user);
+    return {
+      ilimitado,
+      yaDescargado: ilimitado ? false : await this.yaDescargado(certificadoId, user),
+    };
+  }
+
+  /**
+   * Registra la entrega del PDF. Si la persona ya lo recibió una vez (y no es
+   * el Jefe de Calidad), lo rechaza.
+   */
+  async registrarEntrega(certificadoId: number, user: HydratedUser) {
+    const ilimitado = await this.esJefeCalidad(user);
+    if (!ilimitado && (await this.yaDescargado(certificadoId, user))) {
+      throw new ConflictException(
+        'Ya abrió este certificado una vez. Solo el Jefe del Departamento de Calidad puede volver a descargarlo.',
+      );
+    }
+    await this.prisma.descargaCertificado.create({
+      data: {
+        certificado_id: certificadoId,
+        persona_id: user.persona_id ?? null,
+        usuario_id: typeof user.id === 'number' && user.id > 0 ? user.id : null,
+      },
+    });
+  }
+
+  /**
+   * La descarga directa (sin registro) solo se usa para FIRMAR: se permite al
+   * firmante de la etapa actual (técnico asignado, jefe de laboratorio o
+   * director, con las mismas reglas que firmar()) y al Jefe de Calidad.
+   */
+  async autorizarDescargaDirecta(certificadoId: number, user: HydratedUser) {
+    if (await this.esJefeCalidad(user)) return;
+    const certificado = await this.prisma.certificado.findUnique({
+      where: { id: certificadoId },
+      select: { equipo_recepcion: { select: { estado: true, tecnico_id: true } } },
+    });
+    const equipo = certificado?.equipo_recepcion;
+    const n = this.normalizar(user.puesto ?? '');
+    const esTecnico = n.includes('tecnico') && !n.includes('observador');
+    const esJefe = n.includes('jefe') && !n.includes('calidad');
+    const esDirector = n.includes('director');
+    const leTocaFirmar =
+      (equipo?.estado === EstadoRecepcion.PENDIENTE_FIRMA_TECNICO &&
+        esTecnico &&
+        equipo.tecnico_id === user.persona_id) ||
+      (equipo?.estado === EstadoRecepcion.REVISION_JEFE && esJefe) ||
+      (equipo?.estado === EstadoRecepcion.REVISION_DIRECTOR && esDirector);
+    if (!leTocaFirmar) {
+      throw new ForbiddenException(
+        'La descarga directa del certificado solo está disponible para firmarlo. Use "Ver Documento".',
+      );
+    }
+  }
+
   async download(id: number, tipo: unknown, user: HydratedUser) {
     if (!esTipoDocumentoValido(tipo)) {
       throw new BadRequestException(
@@ -447,7 +607,9 @@ export class CertificadosService {
     const puesto = user.puesto ?? '';
     const labId: number | null = user.laboratorio_id ?? null;
 
-    if (!user.isGod) {
+    // El Jefe del Departamento de Calidad administra los certificados de todos
+    // los laboratorios: no se le aplica el límite por laboratorio ni por técnico.
+    if (!user.isGod && !(await this.esJefeCalidad(user))) {
       const n = puesto
         .toLowerCase()
         .normalize('NFD')

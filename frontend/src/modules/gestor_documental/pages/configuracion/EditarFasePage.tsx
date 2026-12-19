@@ -35,7 +35,7 @@ export const EditarFasePage = () => {
         const cargarDatos = async () => {
             try {
                 // 1. Cargamos la lista de personas para la tabla
-                const resPersonas = await api.get('/personas');
+                const resPersonas = await api.get('/personas/selector');
                 setPersonas(Array.isArray(resPersonas.data) ? resPersonas.data : []);
 
                 // 2. Cargamos los datos de LA FASE específica

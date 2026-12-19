@@ -6,8 +6,10 @@ import { Modal } from '../../../shared/components/molecules/Modal';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 
-import { buildFileUrl } from '../../../shared/utils/backendUrl';
 
+import { ArchivoFila, ListaArchivosPlan, archivosDePlan } from './ArchivosPlanAccion';
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
 const autoResize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const el = e.target;
     el.style.height = 'auto';
@@ -42,7 +44,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
 
     useEffect(() => {
         if (!isOpen) return;
-        api.get('/personas')
+        api.get('/personas/selector')
             .then(res => setPersonas(res.data))
             .catch(() => setPersonas([]));
         const v = nc?.verificacion_eficacia;
@@ -146,6 +148,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Fecha Impl.</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Obs. SAE</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Ob.</th>
+                                            <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Archivo</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -156,6 +159,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                                 <td className="px-3 py-2">{c.fecha || '-'}</td>
                                                 <td className="px-3 py-2 whitespace-pre-wrap">{c.observaciones || '-'}</td>
                                                 <td className="px-3 py-2">{c.ob || '-'}</td>
+                                                <td className="px-3 py-2"><ArchivoFila fila={c} /></td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -172,6 +176,7 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Fecha Impl.</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Obs. SAE</th>
                                             <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Ob.</th>
+                                            <th className="px-3 py-2 text-left font-semibold border-b border-gray-300">Archivo</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
@@ -182,17 +187,14 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                                                 <td className="px-3 py-2">{a.fecha || '-'}</td>
                                                 <td className="px-3 py-2 whitespace-pre-wrap">{a.observaciones || '-'}</td>
                                                 <td className="px-3 py-2">{a.ob || '-'}</td>
+                                                <td className="px-3 py-2"><ArchivoFila fila={a} /></td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
                         )}
-                        {plan.archivo && (
-                            <a href={buildFileUrl(plan.archivo) ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:text-blue-800 underline">
-                                {plan.archivo_nombre ? 'Ver/descargar: ' + plan.archivo_nombre : 'Ver/descargar archivo'}
-                            </a>
-                        )}
+                        <ListaArchivosPlan archivos={archivosDePlan(plan)} />
                     </div>
                 </div>
 
@@ -217,16 +219,11 @@ export const VerificarEficaciaModal = ({ nc, isOpen, onClose, onSuccess }: Verif
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div className="flex flex-col gap-1">
                                 <label className="text-xs font-semibold text-gray-700">Aprobado por (Jefe de Calidad) <span className="text-red-500">*</span></label>
-                                <select value={verificadorId} onChange={e => setVerificadorId(e.target.value)} className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full bg-white">
-                                    <option value="">Seleccione el Jefe de Calidad...</option>
-                                    {listaJefes.map((p: any) => (
-                                        <option key={p.id} value={p.id}>{p.nombre} {p.apellidos}</option>
-                                    ))}
-                                </select>
+                                <SelectBuscable value={verificadorId} onChange={setVerificadorId} options={listaJefes.map((p: any) => ({ value: String(p.id), label: `${p.nombre} ${p.apellidos}` }))} placeholder="Escriba para buscar al Jefe de Calidad..." className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full bg-white" />
                             </div>
                             <div className="flex flex-col gap-1">
                                 <label className="text-xs font-semibold text-gray-700">Fecha de verificación <span className="text-red-500">*</span></label>
-                                <input type="date" value={fechaVerif} onChange={e => setFechaVerif(e.target.value)} className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full" />
+                                <CampoFecha value={fechaVerif} onChange={e => setFechaVerif(e.target.value)} className="border border-gray-300 rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full" />
                             </div>
                             <div className="flex flex-col gap-1">
                                 <label className="text-xs font-semibold text-gray-700">Resultado</label>

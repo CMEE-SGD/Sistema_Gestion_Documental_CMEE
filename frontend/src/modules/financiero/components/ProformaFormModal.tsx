@@ -7,6 +7,7 @@ import { FileText, Loader2, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import ClienteFormModal, {
   type ClienteInstitucionalCreado,
 } from '../../administrativo/components/ClienteFormModal';
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { montoEnLetras } from '../../../shared/utils/montoEnLetras';
 import { fmtMoneda, inputCls, labelCls } from '../pages/financieroUtils';
 
@@ -263,9 +264,8 @@ export default function ProformaFormModal({
               </div>
               <div>
                 <label className={labelCls}>Fecha *</label>
-                <input
+                <CampoFecha
                   aria-label="Fecha"
-                  type="date"
                   className={inputCls}
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}

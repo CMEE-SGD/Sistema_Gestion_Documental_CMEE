@@ -140,6 +140,18 @@ export class PersonasController {
     );
   }
 
+  // Lista para los selectores de personas ("responsable", "autoriza", etc.) de
+  // cualquier módulo. Basta con tener sesión: no exige permiso de Recursos
+  // Humanos porque solo devuelve lo necesario para elegir a alguien (nombre,
+  // grado, estado y puestos), sin cédula, contacto, domicilio ni documentos.
+  // Debe ir antes de @Get(':id').
+  @Get('selector')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Personas para los selectores de cualquier módulo (datos mínimos)' })
+  selector(@Query('laboratorio_id') laboratorioId?: string) {
+    return this.personasService.findParaSelector(laboratorioId ? +laboratorioId : undefined);
+  }
+
   // Endpoint de autoservicio: cualquier usuario autenticado puede leer SU
   // PROPIA ficha (con sus puestos y las responsabilidades de cada uno) sin
   // depender del permiso de Recursos Humanos. Ignora cualquier id que venga

@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { X, Printer, FlaskConical, Eye, CalendarClock, FileX } from 'lucide-react';
 import api from '../../../core/api/axios';
-import { abrirPdfProtegido } from '../../../shared/utils/abrirPdfProtegido';
+import { abrirCertificado } from '../../../shared/utils/abrirCertificado';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,6 +21,7 @@ import {
   type OrdenTrabajoDetalle,
 } from './VistaDetalleOrden';
 
+import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 interface Props {
   orden: OrdenTrabajoDetalle;
   equipoId: number;
@@ -77,7 +78,7 @@ export default function VistaDetalleEquipo({
   equipoId,
   onClose,
 }: Props) {
-  const { alert, pedirMotivo } = useAlert();
+  const { alert, confirm, pedirMotivo } = useAlert();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const esAdministrador = esUsuarioAdministrador();
@@ -94,10 +95,10 @@ export default function VistaDetalleEquipo({
   // Fase A: fechas de calibración (editables por quien tenga nivel 4+)
   const puedeEditarFechas = tienePermiso('Recepcion Equipos', 4);
   const [fechaCalibracion, setFechaCalibracion] = useState(
-    equipo.fecha_calibracion ?? '',
+    (equipo.fecha_calibracion ?? '').slice(0, 10),
   );
   const [fechaProxima, setFechaProxima] = useState(
-    equipo.fecha_proxima_calibracion ?? '',
+    (equipo.fecha_proxima_calibracion ?? '').slice(0, 10),
   );
   const [guardandoFechas, setGuardandoFechas] = useState(false);
 
@@ -124,12 +125,10 @@ export default function VistaDetalleEquipo({
 
   const handleVerDocumento = async (certificadoId: number) => {
     try {
-      await abrirPdfProtegido(
-        `${import.meta.env.VITE_API_URL}/certificados/download/${certificadoId}?tipo=certificado`,
-      );
-    } catch {
+      await abrirCertificado(certificadoId, 'certificado', confirm);
+    } catch (err) {
       await alert({
-        message: 'No se pudo abrir el certificado del equipo.',
+        message: err instanceof Error ? err.message : 'No se pudo abrir el certificado del equipo.',
       });
     }
   };
@@ -284,8 +283,7 @@ export default function VistaDetalleEquipo({
                   Fecha de calibración
                 </span>
                 {puedeEditarFechas ? (
-                  <input
-                    type="date"
+                  <CampoFecha
                     value={fechaCalibracion}
                     onChange={(e) => setFechaCalibracion(e.target.value)}
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
@@ -298,11 +296,10 @@ export default function VistaDetalleEquipo({
               </div>
               <div>
                 <span className="block text-xs font-medium text-slate-400 uppercase tracking-wide">
-                  Próxima calibración
+                  Tentativa de próxima calibración
                 </span>
                 {puedeEditarFechas ? (
-                  <input
-                    type="date"
+                  <CampoFecha
                     value={fechaProxima}
                     onChange={(e) => setFechaProxima(e.target.value)}
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
@@ -326,7 +323,7 @@ export default function VistaDetalleEquipo({
                 </div>
               )}
               <div className="flex items-end text-xs text-muted-foreground">
-                La próxima calibración alimenta las alertas de vencimiento.
+                La tentativa de próxima calibración alimenta las alertas de vencimiento.
               </div>
             </div>
           </div>

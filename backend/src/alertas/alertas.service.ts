@@ -1,7 +1,28 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { FacturacionService } from '../facturacion/facturacion.service';
 import { InventarioService } from '../inventario/inventario.service';
+
+/**
+ * Permisos (aplicaciones del catálogo) que habilitan las alertas. Ningún grupo
+ * los tiene por defecto (ni siquiera el de Administrador): se asignan en
+ * Grupos y Permisos con cualquier nivel.
+ *
+ *  - 'Alertas'              → todas las alertas.
+ *  - 'Alertas Facturas'     → facturas vencidas o por vencer.
+ *  - 'Alertas Calibraciones'→ próximos equipos a calibrar.
+ *  - 'Alertas Inventario'   → insumos bajo el mínimo.
+ *
+ * Además del permiso de la alerta, el grupo debe tener acceso al módulo de
+ * donde salen los datos (así nadie ve información que no podría abrir y el
+ * enlace de cada alerta siempre lleva a una pantalla a la que sí entra).
+ * La única excepción es el super administrador en memoria (GOD_MODE), que
+ * como en el resto del sistema tiene acceso a todas las aplicaciones.
+ */
+export const APP_ALERTAS = 'Alertas';
+export const APP_ALERTAS_FACTURAS = 'Alertas Facturas';
+export const APP_ALERTAS_CALIBRACIONES = 'Alertas Calibraciones';
+export const APP_ALERTAS_INVENTARIO = 'Alertas Inventario';
 
 /** Una factura sin vencer solo alerta cuando faltan este número de días o menos. */
 export const DIAS_AVISO_FACTURAS = 7;
@@ -54,9 +75,12 @@ export class AlertasService {
     private readonly inventario: InventarioService,
   ) {}
 
-  /** Nivel máximo del usuario por aplicación, a partir de sus grupos. */
+  /**
+   * Nivel máximo del usuario por aplicación, a partir de sus grupos.
+   * `null` significa acceso total (usuario "Dios" en memoria).
+   */
   private async nivelesPorApp(user: { id: number; isGod?: boolean }) {
-    if (user.isGod === true && user.id === -1) return null; // acceso total
+    if (user.isGod === true && user.id === -1) return null;
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: user.id },
       include: {
@@ -78,13 +102,28 @@ export class AlertasService {
     const niveles = await this.nivelesPorApp(user);
     const puede = (app: string) => niveles === null || (niveles.get(app) ?? 0) >= 1;
 
+    // Un tipo de alerta se habilita con "Alertas" (todas) o con su permiso propio.
+    const habilita = (especifica: string) => puede(APP_ALERTAS) || puede(especifica);
+    const verFacturas = habilita(APP_ALERTAS_FACTURAS);
+    const verCalibraciones = habilita(APP_ALERTAS_CALIBRACIONES);
+    const verInventario = habilita(APP_ALERTAS_INVENTARIO);
+
+    if (!verFacturas && !verCalibraciones && !verInventario) {
+      throw new ForbiddenException('No tiene acceso a las alertas');
+    }
+
+    // Cada tipo además exige el acceso al módulo de origen de sus datos.
     const grupos: GrupoAlertas[] = [];
 
-    if (puede('Gestion Financiera')) grupos.push(await this.grupoFacturas());
-    if (puede('Gestion Financiera') || puede('Recepcion Equipos')) {
+    if (verFacturas && puede('Gestion Financiera')) {
+      grupos.push(await this.grupoFacturas());
+    }
+    if (verCalibraciones && (puede('Gestion Financiera') || puede('Recepcion Equipos'))) {
       grupos.push(await this.grupoCalibraciones());
     }
-    if (puede('Inventario')) grupos.push(await this.grupoInventario());
+    if (verInventario && puede('Inventario')) {
+      grupos.push(await this.grupoInventario());
+    }
 
     return {
       total: grupos.reduce((s, g) => s + g.total, 0),

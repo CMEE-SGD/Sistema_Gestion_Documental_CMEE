@@ -40,7 +40,7 @@ export const NuevaFasePage = () => {
         const fetchPersonas = async () => {
             try {
                 // Ajusta esta ruta según cómo tengas tu endpoint de personas o usuarios
-                const res = await api.get('/personas'); 
+                const res = await api.get('/personas/selector');
                 setPersonas(Array.isArray(res.data) ? res.data : []);
             } catch (error) {
                 console.error("Error al cargar personas:", error);

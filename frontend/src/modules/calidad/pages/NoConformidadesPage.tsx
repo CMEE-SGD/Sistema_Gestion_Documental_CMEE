@@ -68,7 +68,7 @@ export const NoConformidadesPage = () => {
         <div className="p-6">
             <div className="flex justify-between items-center mb-6 bg-white p-4 rounded-lg shadow-sm border border-gray-200">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800">No Conformidades</h1>
+                    <h1 className="text-2xl font-bold text-gray-800">NC/COM Detectadas</h1>
                     <p className="text-sm text-gray-500">Registro general de no conformidades y comentarios</p>
                 </div>
                 {puedeCrear && (

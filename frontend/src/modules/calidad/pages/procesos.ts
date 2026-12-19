@@ -12,6 +12,16 @@ export const PROCESOS = [
     { value: 'JDA', label: 'Gestión Administrativa (JDA)' },
 ];
 
+/** Tipo de riesgo cuyo "Proceso" es uno de los laboratorios (no del catálogo). */
+export const TIPO_RIESGO_ENSAYO_APTITUD = 'RIESGO_ENSAYO_APTITUD';
+
+/** Laboratorio activo, tal como lo entrega /calidad/riesgos/laboratorios. */
+export interface LaboratorioProceso {
+    id: number;
+    codigo: string | null;
+    nombre: string;
+}
+
 /** Devuelve el nombre legible y completo de un proceso a partir de su valor en BD,
  * sin las siglas/código (p. ej. "Imparcialidad" en vez de "Imparcialidad (JDC)").
  * Si el valor no está catalogado, lo devuelve tal cual. */

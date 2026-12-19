@@ -57,6 +57,26 @@ export class AplicacionesSeeder implements OnModuleInit {
         nombre: 'Inventario',
         descripcion: 'Inventario de insumos y materiales del centro',
       },
+      {
+        nombre: 'Alertas',
+        descripcion:
+          'Icono de alertas con TODAS las alertas: facturas por vencer, próximas calibraciones e inventario bajo el mínimo (requiere además acceso a cada módulo)',
+      },
+      {
+        nombre: 'Alertas Facturas',
+        descripcion:
+          'Alertas de facturas vencidas o por vencer (requiere además Gestion Financiera)',
+      },
+      {
+        nombre: 'Alertas Calibraciones',
+        descripcion:
+          'Alertas de próximos equipos a calibrar (requiere además Gestion Financiera o Recepcion Equipos)',
+      },
+      {
+        nombre: 'Alertas Inventario',
+        descripcion:
+          'Alertas de insumos bajo el mínimo (requiere además Inventario)',
+      },
     ];
 
     for (const app of aplicacionesBase) {
