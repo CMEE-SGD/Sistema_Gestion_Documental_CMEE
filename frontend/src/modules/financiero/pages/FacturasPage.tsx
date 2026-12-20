@@ -169,6 +169,7 @@ export default function FacturasPage() {
         condicion_pago?: 'CONTADO' | 'CREDITO' | 'SIN_COSTO' | null;
         monto_sin_iva?: number | string | null;
         facturas?: { id: number; numero: string; total: number | string }[];
+        tope?: { proforma: string; valor: number; facturado: number; pendiente: number } | null;
         cliente?: { id: number; nombre: string };
         equipos?: Array<{
           id: number;
@@ -381,6 +382,16 @@ export default function FacturasPage() {
                     : `La Orden #${ordenContextoData.orden_trabajo_fisica} tiene equipos que aún no están en FINALIZADO. El sistema rechazará la factura hasta completarlos.`
                   : 'Cargando datos de la orden vinculada…'}
               </p>
+              {ordenContextoData?.tope && (
+                <p className="mt-1 text-sm font-semibold text-slate-800">
+                  Proforma {ordenContextoData.tope.proforma}:{' '}
+                  {fmtMoneda(ordenContextoData.tope.valor)} · Facturado{' '}
+                  {fmtMoneda(ordenContextoData.tope.facturado)} ·{' '}
+                  {ordenContextoData.tope.pendiente > 0
+                    ? `Pendiente ${fmtMoneda(ordenContextoData.tope.pendiente)}`
+                    : 'Ya está facturada por completo'}
+                </p>
+              )}
               {contextoOrdenFacturable && (
                 <p className="mt-1 text-xs text-emerald-700">
                   Use "Registrar manual" para precargar el detalle con los
