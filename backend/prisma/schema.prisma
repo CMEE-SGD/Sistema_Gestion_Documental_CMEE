@@ -959,6 +959,11 @@ model OrdenTrabajo {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
+  /// Va en el QR del sello de quien recibe (página pública de verificación).
+  codigo_verificacion String @unique @default(cuid()) @db.VarChar(40)
+
+  firmas        OrdenTrabajoFirma[]
+  enlaces_firma EnlaceFirmaOrden[]
   @@index([cliente_id])
   @@index([recibe_responsable_id])
   @@map("ordenes_trabajo")
@@ -2579,4 +2584,48 @@ model EnlaceFirma {
   @@index([acta_id])
   @@index([prestamo_id])
   @@map("enlaces_firma_inventario")
+}
+
+enum RolFirmaOrden {
+  CMEE
+  CLIENTE
+}
+
+// Firma electrónica de la orden de trabajo; cada fila guarda el PDF tal como
+// quedó tras esa firma.
+model OrdenTrabajoFirma {
+  id       Int           @id @default(autoincrement())
+  orden_id Int
+  orden    OrdenTrabajo  @relation(fields: [orden_id], references: [id], onDelete: Cascade)
+  rol      RolFirmaOrden
+
+  certificado_titular      String @db.VarChar(200)
+  certificado_emisor       String @db.VarChar(200)
+  certificado_numero_serie String @db.VarChar(100)
+  hash_documento           String @db.VarChar(64)
+  pdf                      Bytes
+
+  firmado_por_id Int?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([orden_id, rol])
+  @@map("orden_trabajo_firmas")
+}
+
+// Enlace para que el cliente firme la orden sin iniciar sesión.
+model EnlaceFirmaOrden {
+  id         Int          @id @default(autoincrement())
+  token_hash String       @unique @db.VarChar(64)
+  orden_id   Int
+  orden      OrdenTrabajo @relation(fields: [orden_id], references: [id], onDelete: Cascade)
+
+  expira_en         DateTime  @db.Timestamptz
+  usado_en          DateTime? @db.Timestamptz
+  revocado_en       DateTime? @db.Timestamptz
+  intentos_fallidos Int       @default(0) @db.SmallInt
+  creado_por_id     Int?
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([orden_id])
+  @@map("enlaces_firma_orden")
 }

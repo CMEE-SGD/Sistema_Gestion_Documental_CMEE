@@ -3,6 +3,8 @@
 // y quién recibe (CMEE). Se usan para imprimir la orden de trabajo y son
 // opcionales. Lo comparten el alta y la edición de la orden.
 
+import { validarCedula } from '../../../shared/utils/utils';
+
 export interface DatosIngreso {
   forma_ingreso: '' | 'DIRECTO' | 'COURIER';
   ingreso_empresa: string;
@@ -36,6 +38,9 @@ export const datosIngresoPayload = (d: DatosIngreso) => ({
   firma_cmee_nombre: d.firma_cmee_nombre.trim() || null,
   firma_cmee_ci: d.firma_cmee_ci.trim() || null,
 });
+
+/** Misma regla que en personas: 10 dígitos deben ser una cédula válida. */
+export const cedulaErronea = (ci: string) => /^\d{10}$/.test(ci.trim()) && !validarCedula(ci.trim());
 
 const inputCls =
   'block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -89,6 +94,7 @@ export default function DatosIngresoOrden({
         <div>
           <label htmlFor="ingreso-firma_cliente_ci" className={labelCls}>Entrega (cliente): C.I.</label>
           <input type="text" maxLength={20} {...campo('firma_cliente_ci')} className={inputCls} />
+          {cedulaErronea(valor.firma_cliente_ci) && <p className="mt-1 text-xs text-destructive">La cédula no es válida.</p>}
         </div>
         <div>
           <label htmlFor="ingreso-firma_cmee_nombre" className={labelCls}>Recibe (CMEE): nombre</label>
@@ -97,6 +103,7 @@ export default function DatosIngresoOrden({
         <div>
           <label htmlFor="ingreso-firma_cmee_ci" className={labelCls}>Recibe (CMEE): C.I.</label>
           <input type="text" maxLength={20} {...campo('firma_cmee_ci')} className={inputCls} />
+          {cedulaErronea(valor.firma_cmee_ci) && <p className="mt-1 text-xs text-destructive">La cédula no es válida.</p>}
         </div>
       </div>
     </div>

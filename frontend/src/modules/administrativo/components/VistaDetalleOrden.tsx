@@ -10,6 +10,7 @@ import ClienteDatosCard, {
 } from './ClienteDatosCard';
 import VistaDetalleEquipo from './VistaDetalleEquipo';
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
+import FirmaOrdenTrabajo, { descargarPdfFirmado, useFirmasOrden } from './FirmaOrdenTrabajo';
 
 // ---------------------------------------------------------------------------
 // Tipos basados en el include del backend (recepcion-equipos.service.ts)
@@ -195,6 +196,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
   // mismo clic; el PDF se arma después y se muestra en ella.
   const { alert } = useAlert();
   const [generandoOt, setGenerandoOt] = useState(false);
+  const { data: firmas } = useFirmasOrden(orden.id);
   const imprimirOrdenTrabajo = async () => {
     const ventana = prepararVentanaPdf();
     setGenerandoOt(true);
@@ -202,7 +204,9 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
       const { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } = await import(
         '../../../shared/utils/ordenTrabajoPdf'
       );
-      const bytes = await generarOrdenTrabajoPdf(datosOrdenTrabajoPdf(orden));
+      const bytes = firmas?.firmas.length
+        ? await descargarPdfFirmado(orden.id)
+        : await generarOrdenTrabajoPdf(datosOrdenTrabajoPdf(orden));
       mostrarPdf(bytes, `orden-de-trabajo-${orden.orden_trabajo_fisica}.pdf`, ventana);
     } catch {
       ventana?.close();
@@ -268,6 +272,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
         {/* CONTENIDO */}
         {/* ============================================================== */}
         <div className="flex-1 overflow-auto p-6 space-y-6">
+          <FirmaOrdenTrabajo orden={orden} />
           {/* ---------------------------------------------------------- */}
           {/* CABECERA — Compact summary grid */}
           {/* ---------------------------------------------------------- */}

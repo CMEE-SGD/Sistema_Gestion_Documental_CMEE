@@ -1,3 +1,4 @@
+import { CedulaValida } from '../../common/helpers/cedula';
 import {
   IsArray,
   IsIn,
@@ -70,6 +71,7 @@ export class UpdateOrdenTrabajoDto {
   @IsString()
   @IsOptional()
   @MaxLength(20)
+  @CedulaValida()
   firma_cliente_ci?: string;
 
   @IsString()
@@ -80,6 +82,7 @@ export class UpdateOrdenTrabajoDto {
   @IsString()
   @IsOptional()
   @MaxLength(20)
+  @CedulaValida()
   firma_cmee_ci?: string;
 
   @IsInt()

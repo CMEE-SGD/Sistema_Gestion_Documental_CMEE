@@ -25,6 +25,26 @@ import { RegistrarFechasCalibracionDto } from './dto/registrar-fechas-calibracio
 import { GuardarNotaEntregaDto } from './dto/guardar-nota-entrega.dto';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
+/** Lo que aparece en el PDF de la orden, para saber si una edición lo cambia. */
+function huellaImpresa(orden: any): string {
+  const tomar = (o: any, campos: string[]) => campos.map((c) => o?.[c] ?? null);
+  return JSON.stringify([
+    tomar(orden, [
+      'cliente_id', 'recibe_responsable_id', 'fecha_ingreso', 'n_proforma', 'observaciones',
+      'forma_ingreso', 'ingreso_empresa', 'ingreso_guia', 'tiempo_entrega_estimado',
+      'firma_cliente_nombre', 'firma_cliente_ci', 'firma_cmee_nombre', 'firma_cmee_ci',
+    ]),
+    [...(orden?.equipos ?? [])]
+      .sort((a, b) => a.id - b.id)
+      .map((e) =>
+        tomar(e, [
+          'id', 'equipo_descripcion', 'marca', 'modelo', 'codigo_serie', 'codigo_cmee',
+          'accesorios', 'requerimientos_calibracion', 'tipo_requerimiento', 'laboratorio_id',
+        ]),
+      ),
+  ]);
+}
+
 // El filtro de `equipos` va DENTRO del include (no solo en el `where` de la
 // orden) porque una orden puede agrupar equipos de varios laboratorios —
 // que la orden "califique" para un OBT (porque tiene AL MENOS un equipo de
@@ -1040,10 +1060,16 @@ export class RecepcionEquiposService {
           });
         }
 
-        return tx.ordenTrabajo.findUnique({
+        const despues = await tx.ordenTrabajo.findUnique({
           where: { id },
           include: construirOrdenInclude(),
         });
+        // Si cambió algo que sale impreso, las firmas ya no respaldan la orden.
+        if (huellaImpresa(actual) !== huellaImpresa(despues)) {
+          await tx.ordenTrabajoFirma.deleteMany({ where: { orden_id: id } });
+          await tx.enlaceFirmaOrden.deleteMany({ where: { orden_id: id } });
+        }
+        return despues;
       });
       this.notificacionesService.notificarRecepcionActualizada();
       return orden;

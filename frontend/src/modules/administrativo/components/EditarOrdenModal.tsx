@@ -10,9 +10,10 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Loader2, Plus, Trash2, UserPlus, Split } from 'lucide-react';
 import api from '../../../core/api/axios';
+import { useFirmasOrden } from './FirmaOrdenTrabajo';
 import DatosIngresoOrden, {
   SelectTipoRequerimiento,
-  datosIngresoPayload,
+  cedulaErronea, datosIngresoPayload,
   datosIngresoVacios,
   type DatosIngreso,
 } from './DatosIngresoOrden';
@@ -203,6 +204,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
   });
   // Datos del formato AC1.2.F1-3 (ingreso y firmas), opcionales.
   const [ingreso, setIngreso] = useState<DatosIngreso>(datosIngresoVacios);
+  const { data: firmas } = useFirmasOrden(orden?.id);
 
   // ── Sembrar el formulario cuando llega la orden a editar ────────────
   useEffect(() => {
@@ -417,6 +419,9 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       }
     });
 
+    if (cedulaErronea(ingreso.firma_cliente_ci) || cedulaErronea(ingreso.firma_cmee_ci))
+      errs.cedula = 'Cédula no válida';
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -603,6 +608,12 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                 />
               </div>
 
+              {!!firmas?.firmas.length && (
+                <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  Esta orden ya está firmada. Si cambia algo de lo que se imprime, las firmas y el documento
+                  firmado se eliminan y habrá que firmar de nuevo.
+                </p>
+              )}
               <DatosIngresoOrden
                 valor={ingreso}
                 onChange={(c, v) => setIngreso((prev) => ({ ...prev, [c]: v }))}

@@ -3,7 +3,7 @@ import { Plus, Trash2, Loader2, UserPlus, Split } from 'lucide-react';
 import api from '../../../core/api/axios';
 import DatosIngresoOrden, {
   SelectTipoRequerimiento,
-  datosIngresoPayload,
+  cedulaErronea, datosIngresoPayload,
   datosIngresoVacios,
   type DatosIngreso,
 } from './DatosIngresoOrden';
@@ -351,6 +351,9 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
             'Este equipo ya se calibra en ese laboratorio';
       }
     });
+
+    if (cedulaErronea(ingreso.firma_cliente_ci) || cedulaErronea(ingreso.firma_cmee_ci))
+      errs.cedula = 'Cédula no válida';
 
     setErrors(errs);
     return Object.keys(errs).length === 0;

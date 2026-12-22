@@ -8,6 +8,7 @@
 // Se arma en el navegador con pdf-lib (que se carga solo al imprimir), a partir
 // de los datos ya guardados de la orden. Mismo estilo que la nota de entrega.
 import logoUrl from '../../assets/LOGO_CENTRO.png';
+import type { PosicionFirma } from '../components/organisms/SelectorPosicionFirma';
 
 export interface OrdenTrabajoEquipoPdf {
   equipo: string;
@@ -168,7 +169,11 @@ export function datosOrdenTrabajoPdf(orden: OrdenParaPdf): OrdenTrabajoPdfDatos 
 // PDF
 // ---------------------------------------------------------------------------
 
-export async function generarOrdenTrabajoPdf(datos: OrdenTrabajoPdfDatos): Promise<Uint8Array> {
+export async function generarOrdenTrabajoPdf(
+  datos: OrdenTrabajoPdfDatos,
+  /** Recibe dónde va el sello de cada firma electrónica (en la última hoja). */
+  alUbicarFirmas?: (posiciones: Record<'CMEE' | 'CLIENTE', PosicionFirma>) => void,
+): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
 
   const pdf = await PDFDocument.create();
@@ -470,6 +475,17 @@ export async function generarOrdenTrabajoPdf(datos: OrdenTrabajoPdfDatos): Promi
     };
     bloqueFirma(MI, 'ENTREGA CONFORME CLIENTE', datos.cliente_firma_nombre ?? '', datos.cliente_firma_ci ?? '');
     bloqueFirma(MI + mitad + 12, 'RECIBE CONFORME CMEE', datos.cmee_firma_nombre ?? '', datos.cmee_firma_ci ?? '');
+    if (h === hojas - 1) {
+      // El sello va sobre la línea "f)" de cada recuadro.
+      const sello = (x: number): PosicionFirma => ({
+        pagina: h,
+        x: x + 24,
+        y: Y(yFirma + 14),
+        ancho: mitad - 48,
+        alto: altoFirma - 48,
+      });
+      alUbicarFirmas?.({ CLIENTE: sello(MI), CMEE: sello(MI + mitad + 12) });
+    }
 
     if (hojas > 1) texto(`Hoja ${h + 1} de ${hojas}`, 0, H - 10, { s: 6.5, color: GRIS, derechaEn: MD });
   }
