@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { X, Printer, ClipboardList } from 'lucide-react';
+import { X, Printer, ClipboardList, FileText, Loader2 } from 'lucide-react';
+import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import { mostrarPdf, prepararVentanaPdf } from '../../../shared/utils/notaEntregaPdf';
 import ClienteDatosCard, {
   type ClienteDatos,
 } from './ClienteDatosCard';
@@ -67,6 +69,8 @@ export interface EquipoResumen {
   codigo_cmee: string | null;
   accesorios: string | null;
   requerimientos_calibracion: string | null;
+  /** Requerimiento de calibración general o específico (formato AC1.2.F1-3). */
+  tipo_requerimiento?: 'GENERAL' | 'ESPECIFICO' | null;
   laboratorio_id: number;
   laboratorio: LaboratorioResumen | null;
   fecha_ingreso_laboratorio: string | null;
@@ -108,6 +112,16 @@ export interface OrdenTrabajoDetalle {
   condicion_pago?: 'CONTADO' | 'CREDITO' | 'SIN_COSTO' | null;
   // Monto sin IVA de una orden entregada a crédito.
   monto_sin_iva?: number | string | null;
+  // Datos del formato AC1.2.F1-3 (orden de trabajo impresa).
+  forma_ingreso?: 'DIRECTO' | 'COURIER' | null;
+  ingreso_empresa?: string | null;
+  ingreso_guia?: string | null;
+  tiempo_entrega_estimado?: string | null;
+  firma_cliente_nombre?: string | null;
+  firma_cliente_ci?: string | null;
+  firma_cmee_nombre?: string | null;
+  firma_cmee_ci?: string | null;
+  recibe_responsable?: { id: number; nombre: string; apellidos: string; cedula_identidad: string | null } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -177,6 +191,27 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
   const { data: notaInfo } = useNotaEntrega(orden.id, true);
   const [notaAbierta, setNotaAbierta] = useState(false);
 
+  // PDF de la orden de trabajo (formato AC1.2.F1-3). La pestaña se abre en el
+  // mismo clic; el PDF se arma después y se muestra en ella.
+  const { alert } = useAlert();
+  const [generandoOt, setGenerandoOt] = useState(false);
+  const imprimirOrdenTrabajo = async () => {
+    const ventana = prepararVentanaPdf();
+    setGenerandoOt(true);
+    try {
+      const { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } = await import(
+        '../../../shared/utils/ordenTrabajoPdf'
+      );
+      const bytes = await generarOrdenTrabajoPdf(datosOrdenTrabajoPdf(orden));
+      mostrarPdf(bytes, `orden-de-trabajo-${orden.orden_trabajo_fisica}.pdf`, ventana);
+    } catch {
+      ventana?.close();
+      await alert({ message: 'No se pudo generar el PDF de la orden de trabajo.' });
+    } finally {
+      setGenerandoOt(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 py-4">
       {/* PATCH: mismo ancho del modal de edición */}
@@ -201,6 +236,16 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                 Nota de entrega
               </button>
             )}
+            <button
+              type="button"
+              onClick={imprimirOrdenTrabajo}
+              disabled={generandoOt}
+              title="Orden de trabajo en el formato AC1.2.F1-3, para imprimir y firmar"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent disabled:opacity-60"
+            >
+              {generandoOt ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+              Orden de trabajo (PDF)
+            </button>
             <button
               type="button"
               onClick={() => window.print()}

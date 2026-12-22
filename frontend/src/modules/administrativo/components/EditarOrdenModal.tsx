@@ -10,6 +10,12 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Loader2, Plus, Trash2, UserPlus, Split } from 'lucide-react';
 import api from '../../../core/api/axios';
+import DatosIngresoOrden, {
+  SelectTipoRequerimiento,
+  datosIngresoPayload,
+  datosIngresoVacios,
+  type DatosIngreso,
+} from './DatosIngresoOrden';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import type { OrdenTrabajoDetalle } from './VistaDetalleOrden';
@@ -51,6 +57,7 @@ interface EquipoEdit {
   codigo_cmee: string;
   accesorios: string;
   requerimientos_calibracion: string;
+  tipo_requerimiento: string;
   laboratorio_id: string;
   sub_area_id: string;
   fecha_ingreso_laboratorio: string;
@@ -87,6 +94,7 @@ function nuevoEquipoVacio(): EquipoEdit {
     codigo_cmee: '',
     accesorios: '',
     requerimientos_calibracion: '',
+    tipo_requerimiento: '',
     laboratorio_id: '',
     sub_area_id: '',
     fecha_ingreso_laboratorio: '',
@@ -193,6 +201,8 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
     fecha_ingreso: '',
     observaciones: '',
   });
+  // Datos del formato AC1.2.F1-3 (ingreso y firmas), opcionales.
+  const [ingreso, setIngreso] = useState<DatosIngreso>(datosIngresoVacios);
 
   // ── Sembrar el formulario cuando llega la orden a editar ────────────
   useEffect(() => {
@@ -207,6 +217,16 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       fecha_ingreso: toDateInput(orden.fecha_ingreso),
       observaciones: orden.observaciones ?? '',
     });
+    setIngreso({
+      forma_ingreso: orden.forma_ingreso ?? '',
+      ingreso_empresa: orden.ingreso_empresa ?? '',
+      ingreso_guia: orden.ingreso_guia ?? '',
+      tiempo_entrega_estimado: orden.tiempo_entrega_estimado ?? '',
+      firma_cliente_nombre: orden.firma_cliente_nombre ?? '',
+      firma_cliente_ci: orden.firma_cliente_ci ?? '',
+      firma_cmee_nombre: orden.firma_cmee_nombre ?? '',
+      firma_cmee_ci: orden.firma_cmee_ci ?? '',
+    });
 
     const ordenEquipos = (orden.equipos ?? []) as EquipoDetalleConSubArea[];
     const filas: EquipoEdit[] = ordenEquipos.map((eq) => ({
@@ -219,6 +239,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       codigo_cmee: eq.codigo_cmee ?? '',
       accesorios: eq.accesorios ?? '',
       requerimientos_calibracion: eq.requerimientos_calibracion ?? '',
+      tipo_requerimiento: eq.tipo_requerimiento ?? '',
       laboratorio_id: eq.laboratorio_id ? String(eq.laboratorio_id) : '',
       sub_area_id: eq.sub_area_id ? String(eq.sub_area_id) : '',
       fecha_ingreso_laboratorio: toDateInput(eq.fecha_ingreso_laboratorio),
@@ -247,6 +268,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
         fecha_ingreso: header.fecha_ingreso || undefined,
         // null (no undefined) para que dejar el campo vacío lo borre.
         observaciones: header.observaciones.trim() || null,
+        ...datosIngresoPayload(ingreso),
         equipos_eliminar:
           equiposEliminados.length > 0 ? equiposEliminados : undefined,
         equipos: equipos.map((eq) => ({
@@ -262,6 +284,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           accesorios: eq.accesorios.trim() || undefined,
           requerimientos_calibracion:
             eq.requerimientos_calibracion.trim() || undefined,
+          tipo_requerimiento: eq.tipo_requerimiento || null,
           laboratorio_id: Number(eq.laboratorio_id),
           sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : null,
           fecha_ingreso_laboratorio:
@@ -579,6 +602,11 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                   className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
+
+              <DatosIngresoOrden
+                valor={ingreso}
+                onChange={(c, v) => setIngreso((prev) => ({ ...prev, [c]: v }))}
+              />
             </div>
 
             {/* ========================================================== */}
@@ -700,6 +728,10 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                           />
                         </td>
                         <td className="px-3 py-2.5 align-top">
+                          <SelectTipoRequerimiento
+                            value={eq.tipo_requerimiento}
+                            onChange={(v) => handleEquipoChange(i, 'tipo_requerimiento', v)}
+                          />
                           <input
                             type="text"
                             placeholder="200seg, 600seg"

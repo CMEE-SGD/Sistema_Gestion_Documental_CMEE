@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsEnum,
   IsDateString,
+  IsIn,
   Min,
 } from 'class-validator';
 import { EstadoRecepcion } from '@prisma/client';
@@ -37,6 +38,10 @@ export class CreateEquipoRecepcionDto {
   @IsString()
   @IsOptional()
   requerimientos_calibracion?: string;
+
+  @IsOptional()
+  @IsIn(['GENERAL', 'ESPECIFICO'], { message: 'El tipo de requerimiento debe ser GENERAL o ESPECIFICO' })
+  tipo_requerimiento?: 'GENERAL' | 'ESPECIFICO' | null;
 
   @IsInt()
   @IsNotEmpty({ message: 'Debe asignar el equipo a un laboratorio' })

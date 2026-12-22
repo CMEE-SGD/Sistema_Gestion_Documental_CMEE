@@ -87,6 +87,11 @@ function construirOrdenInclude(equipoWhere?: object) {
       },
       orderBy: { id: 'asc' as const },
     },
+    // Quien recibió la orden en el CMEE: firma "RECIBE CONFORME CMEE" del PDF
+    // de la orden de trabajo cuando no se escribió otro nombre.
+    recibe_responsable: {
+      select: { id: true, nombre: true, apellidos: true, cedula_identidad: true },
+    },
   };
 }
 
@@ -988,6 +993,10 @@ export class RecepcionEquiposService {
               accesorios: equipo.accesorios || null,
               requerimientos_calibracion:
                 equipo.requerimientos_calibracion || null,
+              // Solo se toca si el formulario lo envía (undefined = dejarlo igual).
+              ...(equipo.tipo_requerimiento !== undefined
+                ? { tipo_requerimiento: equipo.tipo_requerimiento || null }
+                : {}),
               laboratorio_id: equipo.laboratorio_id,
               fecha_ingreso_laboratorio: toDate(
                 equipo.fecha_ingreso_laboratorio,

@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, Loader2, UserPlus, Split } from 'lucide-react';
 import api from '../../../core/api/axios';
+import DatosIngresoOrden, {
+  SelectTipoRequerimiento,
+  datosIngresoPayload,
+  datosIngresoVacios,
+  type DatosIngreso,
+} from './DatosIngresoOrden';
 import { getUsuarioActual } from '../../../shared/hooks/useAuth';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
@@ -41,6 +47,7 @@ interface EquipoForm {
   codigo_cmee: string;
   accesorios: string;
   requerimientos_calibracion: string;
+  tipo_requerimiento: string;
   laboratorio_id: string;
   sub_area_id: string;
   fecha_ingreso_laboratorio: string;
@@ -92,6 +99,7 @@ const equipoVacio = (): EquipoForm => ({
   codigo_cmee: '',
   accesorios: '',
   requerimientos_calibracion: '',
+  tipo_requerimiento: '',
   laboratorio_id: '',
   sub_area_id: '',
   fecha_ingreso_laboratorio: '',
@@ -144,6 +152,9 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     recibe_responsable_id: String(getUsuarioActual()?.persona_id ?? ''),
     observaciones: '',
   });
+
+  // Datos del formato AC1.2.F1-3 (ingreso y firmas), opcionales.
+  const [ingreso, setIngreso] = useState<DatosIngreso>(datosIngresoVacios);
 
   // Detail state — dynamic array of equipos
   const [equipos, setEquipos] = useState<EquipoForm[]>(() => [equipoVacio()]);
@@ -365,6 +376,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           ? Number(header.recibe_responsable_id)
           : undefined,
         observaciones: header.observaciones.trim() || undefined,
+        ...datosIngresoPayload(ingreso),
         equipos: equipos.map((eq) => ({
           // Fila enlazada: posición de su equipo principal dentro de esta lista.
           equipo_principal_indice: eq.principalUid
@@ -378,6 +390,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           accesorios: eq.accesorios.trim() || undefined,
           requerimientos_calibracion:
             eq.requerimientos_calibracion.trim() || undefined,
+          tipo_requerimiento: eq.tipo_requerimiento || undefined,
           laboratorio_id: Number(eq.laboratorio_id),
           sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : undefined,
           fecha_ingreso_laboratorio:
@@ -545,6 +558,11 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           />
         </div>
 
+        <DatosIngresoOrden
+          valor={ingreso}
+          onChange={(c, v) => setIngreso((prev) => ({ ...prev, [c]: v }))}
+        />
+
         {/* PATCH: hidden input para recibe_responsable_id (auto-asignado del usuario logueado) */}
         <input
           type="hidden"
@@ -676,6 +694,10 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                     />
                   </td>
                   <td className="px-3 py-2.5 align-top">
+                    <SelectTipoRequerimiento
+                      value={eq.tipo_requerimiento}
+                      onChange={(v) => handleEquipoChange(i, 'tipo_requerimiento', v)}
+                    />
                     <input
                       type="text"
                       placeholder="200seg, 600seg"

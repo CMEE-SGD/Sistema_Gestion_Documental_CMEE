@@ -5,6 +5,8 @@ import {
   IsOptional,
   ValidateNested,
   ArrayMinSize,
+  IsIn,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CreateEquipoRecepcionDto } from './create-equipo-recepcion.dto';
@@ -34,6 +36,46 @@ export class CreateOrdenTrabajoDto {
   @IsString()
   @IsOptional()
   observaciones?: string;
+
+  // --- Formato AC1.2.F1-3 ---
+  @IsOptional()
+  @IsIn(['DIRECTO', 'COURIER'], { message: 'La forma de ingreso debe ser DIRECTO o COURIER' })
+  forma_ingreso?: 'DIRECTO' | 'COURIER' | null;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  ingreso_empresa?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  ingreso_guia?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  tiempo_entrega_estimado?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  firma_cliente_nombre?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(20)
+  firma_cliente_ci?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  firma_cmee_nombre?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(20)
+  firma_cmee_ci?: string;
 
   @IsInt()
   @IsOptional()

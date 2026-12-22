@@ -940,6 +940,18 @@ model OrdenTrabajo {
   // aplicativo, se imprime y se firma en papel.
   nota_entrega NotaEntregaOrden?
 
+  // Datos del formato AC1.2.F1-3 (orden de trabajo impresa).
+  forma_ingreso           FormaIngresoOrden?
+  /// Empresa de transporte y número de guía con que llegó el equipo.
+  ingreso_empresa         String?            @db.VarChar(150)
+  ingreso_guia            String?            @db.VarChar(100)
+  tiempo_entrega_estimado String?            @db.VarChar(100)
+  /// Quién entrega el equipo (cliente) y quién lo recibe en el CMEE.
+  firma_cliente_nombre    String?            @db.VarChar(150)
+  firma_cliente_ci        String?            @db.VarChar(20)
+  firma_cmee_nombre       String?            @db.VarChar(150)
+  firma_cmee_ci           String?            @db.VarChar(20)
+
   // true cuando ya se notificó a financiero que la orden quedó lista para
   // facturar (todos los equipos en FINALIZADO).
   notificado_facturacion Boolean @default(false)
@@ -966,11 +978,13 @@ model EquipoRecepcion {
   codigo_serie       String? @db.VarChar(100)
 
   // Nuevos campos del detalle (formato Excel legacy)
-  codigo_cmee                String? @db.VarChar(50)
-  marca                      String? @db.VarChar(100)
-  modelo                     String? @db.VarChar(100)
-  accesorios                 String? @db.VarChar(300)
-  requerimientos_calibracion String? @db.VarChar(500)
+  codigo_cmee                String?                       @db.VarChar(50)
+  marca                      String?                       @db.VarChar(100)
+  modelo                     String?                       @db.VarChar(100)
+  accesorios                 String?                       @db.VarChar(300)
+  requerimientos_calibracion String?                       @db.VarChar(500)
+  /// Si el requerimiento de calibración es el general o uno específico.
+  tipo_requerimiento         TipoRequerimientoCalibracion?
 
   // A qué laboratorio se deriva (puede diferir por equipo dentro de la misma orden)
   laboratorio_id Int
@@ -1088,6 +1102,17 @@ enum CondicionPagoOrden {
   CONTADO
   CREDITO
   SIN_COSTO
+}
+
+/// Cómo llegó el equipo al CMEE (formato AC1.2.F1-3).
+enum FormaIngresoOrden {
+  DIRECTO
+  COURIER
+}
+
+enum TipoRequerimientoCalibracion {
+  GENERAL
+  ESPECIFICO
 }
 
 enum TipoCliente {
@@ -2302,13 +2327,13 @@ enum RolFirmaActa {
 }
 
 model ActaEntrega {
-  id      Int              @id @default(autoincrement())
-  codigo  String           @unique @db.VarChar(30)
+  id                  Int              @id @default(autoincrement())
+  codigo              String           @unique @db.VarChar(30)
   // Código del QR del sello: lleva a la página pública de verificación.
-  codigo_verificacion String @unique @db.VarChar(40)
-  estado  EstadoActa       @default(PENDIENTE_AUTORIZACION)
-  motivo  MotivoMovimiento
-  destino String           @db.VarChar(200)
+  codigo_verificacion String           @unique @db.VarChar(40)
+  estado              EstadoActa       @default(PENDIENTE_AUTORIZACION)
+  motivo              MotivoMovimiento
+  destino             String           @db.VarChar(200)
 
   autoriza_id Int
   autoriza    Persona @relation("ActaAutoriza", fields: [autoriza_id], references: [id], onDelete: Restrict)
@@ -2435,16 +2460,16 @@ model Bien {
 }
 
 model PrestamoBien {
-  id                Int            @id @default(autoincrement())
-  codigo            String         @unique @db.VarChar(30)
+  id                  Int            @id @default(autoincrement())
+  codigo              String         @unique @db.VarChar(30)
   // Código del QR del sello: lleva a la página pública de verificación.
-  codigo_verificacion String @unique @db.VarChar(40)
-  bien_id           Int
-  bien              Bien           @relation(fields: [bien_id], references: [id], onDelete: Restrict)
-  estado            EstadoPrestamo @default(PENDIENTE_AUTORIZACION)
-  destino           String         @db.VarChar(200)
+  codigo_verificacion String         @unique @db.VarChar(40)
+  bien_id             Int
+  bien                Bien           @relation(fields: [bien_id], references: [id], onDelete: Restrict)
+  estado              EstadoPrestamo @default(PENDIENTE_AUTORIZACION)
+  destino             String         @db.VarChar(200)
   // Estado del bien al entregarlo: referencia para la devolución.
-  condicion_entrega String         @db.Text
+  condicion_entrega   String         @db.Text
 
   autoriza_id Int
   autoriza    Persona @relation("PrestamoAutoriza", fields: [autoriza_id], references: [id], onDelete: Restrict)
