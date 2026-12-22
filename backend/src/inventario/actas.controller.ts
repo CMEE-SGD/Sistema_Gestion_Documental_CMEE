@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -84,5 +85,13 @@ export class ActasController {
     const texto = motivo ? decodeURIComponent(motivo).trim() : '';
     if (!texto) throw new BadRequestException('Indique el motivo de la anulación');
     return this.actas.anular(id, texto);
+  }
+
+  // Solo actas no entregadas (sin movimientos de stock). El interceptor de
+  // auditoría exige el motivo en X-Motivo.
+  @Delete(':id')
+  @RequireAccess('Inventario', 4)
+  eliminar(@Param('id', ParseIntPipe) id: number) {
+    return this.actas.eliminar(id);
   }
 }
