@@ -235,6 +235,14 @@ export default function ClientesPage() {
                   >
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-foreground">
                       {cliente.nombre}
+                      {(!cliente.ruc || !cliente.email) && (
+                        <span
+                          className="ml-2 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                          title="Falta el RUC/cédula o el correo: no se le pueden crear órdenes hasta completarlos"
+                        >
+                          Datos incompletos
+                        </span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span

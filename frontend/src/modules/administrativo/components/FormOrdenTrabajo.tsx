@@ -104,7 +104,13 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   const [laboratorios, setLaboratorios] = useState<LaboratorioOption[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [proformas, setProformas] = useState<
-    { id: number; numero: string; cliente_id: number }[]
+    {
+      id: number;
+      numero: string;
+      cliente_id: number;
+      estado?: string;
+      firmas?: { rol: string }[];
+    }[]
   >([]);
 
   // Sub-áreas por laboratorio — cargadas bajo demanda cuando se elige un
@@ -187,7 +193,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   // ------------------------------------------------------------------
   const handleClienteCreado = async (cliente: ClienteInstitucionalCreado) => {
     await fetchClientes();
-    setHeader((prev) => ({ ...prev, cliente_id: String(cliente.id) }));
+    setHeader((prev) => ({ ...prev, cliente_id: String(cliente.id), proforma_id: '', n_proforma: '' }));
     if (errors.cliente_id) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -205,6 +211,11 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
       HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
     >,
   ) => {
+    // Al cambiar de cliente, la proforma elegida (de otro cliente) se limpia.
+    if (e.target.name === 'cliente_id' && e.target.value !== header.cliente_id) {
+      setHeader({ ...header, cliente_id: e.target.value, proforma_id: '', n_proforma: '' });
+      return;
+    }
     setHeader({ ...header, [e.target.name]: e.target.value });
   };
 
@@ -287,12 +298,30 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   // ------------------------------------------------------------------
   // Validation
   // ------------------------------------------------------------------
+  // Proformas que sirven para la orden: del cliente elegido, no canceladas ni
+  // vencidas y firmadas por Servicio al Cliente y el Jefe de SEC (RF-01/12).
+  const delCliente = proformas.filter(
+    (p) =>
+      String(p.cliente_id) === header.cliente_id &&
+      p.estado !== 'CANCELADA' &&
+      p.estado !== 'VENCIDA',
+  );
+  const estaFirmada = (p: (typeof proformas)[number]) => {
+    const roles = new Set((p.firmas ?? []).map((f) => f.rol));
+    return roles.has('SERVICIO_CLIENTE') && roles.has('JEFE_SEC');
+  };
+  const proformasDelCliente = delCliente.filter(estaFirmada);
+  const proformasSinFirmar = delCliente.length - proformasDelCliente.length;
+
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
 
     if (!header.orden_trabajo_fisica.trim())
       errs.orden_trabajo_fisica = 'El número de orden es obligatorio';
     if (!header.cliente_id) errs.cliente_id = 'Seleccione un cliente';
+    // RF-01 / RF-12: la orden nace de una proforma firmada del cliente.
+    if (!header.proforma_id)
+      errs.proforma_id = 'Seleccione la proforma firmada del cliente';
 
     equipos.forEach((eq, i) => {
       if (!eq.equipo_descripcion.trim())
@@ -416,42 +445,49 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           {/* N° Proforma */}
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground">
-              N° Proforma
-            </label>
-            <input
-              type="text"
-              name="n_proforma"
-              placeholder="Ej: SAC-007"
-              value={header.n_proforma}
-              onChange={handleHeaderChange}
-              className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <label className="mb-1.5 mt-2 block text-sm font-medium text-foreground">
-              Proforma (vínculo formal)
+              Proforma <span className="text-destructive">*</span>
             </label>
             <select
               name="proforma_id"
               value={header.proforma_id}
+              disabled={!header.cliente_id}
               onChange={(e) => {
                 const id = e.target.value;
                 const pf = proformas.find((p) => p.id === Number(id));
                 setHeader((prev) => ({
                   ...prev,
                   proforma_id: id,
-                  n_proforma: pf ? pf.numero : prev.n_proforma,
+                  n_proforma: pf ? pf.numero : '',
                 }));
+                if (errors.proforma_id) {
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.proforma_id;
+                    return next;
+                  });
+                }
               }}
-              className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={inputClass('proforma_id')}
             >
-              <option value="">— Sin proforma —</option>
-              {proformas
-                .filter((p) => String(p.cliente_id) === header.cliente_id)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.numero}
-                  </option>
-                ))}
+              <option value="">
+                {header.cliente_id ? '— Seleccione la proforma —' : 'Primero elija el cliente'}
+              </option>
+              {proformasDelCliente.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.numero}
+                </option>
+              ))}
             </select>
+            {errors.proforma_id && (
+              <p className="mt-1 text-xs text-destructive">{errors.proforma_id}</p>
+            )}
+            {header.cliente_id && proformasDelCliente.length === 0 && (
+              <p className="mt-1 text-xs text-amber-700">
+                {proformasSinFirmar > 0
+                  ? `El cliente tiene ${proformasSinFirmar} proforma(s) sin firmar. Deben firmarla Servicio al Cliente y el Jefe de SEC.`
+                  : 'El cliente no tiene proformas. Créela primero en Financiero → Proformas.'}
+              </p>
+            )}
           </div>
 
           {/* Cliente / Unidad */}

@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import { TipoCliente } from '@prisma/client';
@@ -17,10 +18,13 @@ export class CreateClienteInstitucionalDto {
   @MaxLength(200)
   nombre: string;
 
-  @IsOptional()
+  // Obligatorio (RF-14): cédula de 10 dígitos o RUC de 13.
   @IsString()
-  @MaxLength(20)
-  ruc?: string;
+  @IsNotEmpty({ message: 'El RUC o la cédula es obligatorio' })
+  @Matches(/^\d{10}(\d{3})?$/, {
+    message: 'El RUC debe tener 13 dígitos o la cédula 10 dígitos, solo números',
+  })
+  ruc: string;
 
   @IsString()
   @IsNotEmpty({ message: 'El representante es obligatorio' })
@@ -46,10 +50,11 @@ export class CreateClienteInstitucionalDto {
   @MaxLength(20)
   telefono: string;
 
-  @IsOptional()
+  // Obligatorio (RF-14): a este correo se envían proformas, certificados y facturas.
+  @IsNotEmpty({ message: 'El correo electrónico es obligatorio' })
   @IsEmail({}, { message: 'El correo electrónico no tiene un formato válido' })
   @MaxLength(150)
-  email?: string;
+  email: string;
 
   @IsEnum(TipoCliente)
   @IsOptional()

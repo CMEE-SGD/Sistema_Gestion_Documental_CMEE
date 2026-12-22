@@ -145,7 +145,12 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
       errs.representante = 'El representante es obligatorio';
     if (!form.direccion.trim()) errs.direccion = 'La dirección es obligatoria';
     if (!form.telefono.trim()) errs.telefono = 'El teléfono es obligatorio';
-    if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim()))
+    // RF-14: RUC/cédula y correo obligatorios.
+    if (!form.ruc.trim()) errs.ruc = 'El RUC o la cédula es obligatorio';
+    else if (!/^\d{10}(\d{3})?$/.test(form.ruc.trim()))
+      errs.ruc = 'El RUC debe tener 13 dígitos o la cédula 10, solo números';
+    if (!form.email.trim()) errs.email = 'El correo electrónico es obligatorio';
+    else if (!/^\S+@\S+\.\S+$/.test(form.email.trim()))
       errs.email = 'El correo electrónico no tiene un formato válido';
 
     setErrors(errs);
@@ -264,7 +269,7 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-foreground">
-                  RUC
+                  RUC o cédula <span className="text-destructive">*</span>
                 </label>
                 <input
                   type="text"
@@ -320,7 +325,7 @@ export default function ClienteFormModal({ open, onClose, onSuccess, cliente }: 
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-foreground">
-                  Correo Electrónico
+                  Correo Electrónico <span className="text-destructive">*</span>
                 </label>
                 <input
                   type="email"

@@ -447,6 +447,32 @@ export class RecepcionEquiposService {
     }
   }
 
+  /**
+   * RF-14: no se crea una orden para un cliente con datos incompletos, porque
+   * con esos datos se emiten la proforma, el certificado y la factura.
+   */
+  private async validarDatosCliente(clienteId: number) {
+    const cliente = await this.prisma.clienteInstitucional.findUnique({
+      where: { id: clienteId },
+      select: { nombre: true, ruc: true, email: true, direccion: true, telefono: true, representante: true },
+    });
+    if (!cliente) {
+      throw new BadRequestException('El cliente seleccionado no existe.');
+    }
+    const faltan = [
+      !cliente.ruc?.trim() && 'RUC o cédula',
+      !cliente.email?.trim() && 'correo electrónico',
+      !cliente.direccion?.trim() && 'dirección',
+      !cliente.telefono?.trim() && 'teléfono',
+      !cliente.representante?.trim() && 'representante',
+    ].filter(Boolean);
+    if (faltan.length > 0) {
+      throw new BadRequestException(
+        `El cliente "${cliente.nombre}" tiene datos incompletos: falta ${faltan.join(', ')}. Complételos en Administrativo → Clientes antes de crear la orden.`,
+      );
+    }
+  }
+
   async create(dto: CreateOrdenTrabajoDto) {
     const existe = await this.prisma.ordenTrabajo.findUnique({
       where: { orden_trabajo_fisica: dto.orden_trabajo_fisica },
@@ -457,6 +483,15 @@ export class RecepcionEquiposService {
         `La Orden Física #${dto.orden_trabajo_fisica} ya está registrada en el sistema.`,
       );
     }
+
+    await this.validarDatosCliente(dto.cliente_id);
+    // RF-01 / RF-12: toda OT nace de una proforma firmada del mismo cliente.
+    if (dto.proforma_id == null) {
+      throw new BadRequestException(
+        'La orden de trabajo debe crearse desde una proforma. Seleccione la proforma firmada del cliente.',
+      );
+    }
+    await this.validarProformaParaOrden(dto.proforma_id, dto.cliente_id);
 
     const { equipos, proforma_id, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
@@ -522,6 +557,37 @@ export class RecepcionEquiposService {
    * ACEPTADA (quedó EMITIDA al crearse). null → desvincula (limpia ambos);
    * undefined → no toca nada.
    */
+  /**
+   * RF-01 / RF-12: la proforma de una OT debe ser del mismo cliente, no estar
+   * cancelada ni vencida, y estar firmada por Servicio al Cliente y por el
+   * Jefe de SEC (así no se ejecuta nada que no esté aprobado).
+   */
+  private async validarProformaParaOrden(proformaId: number, clienteId: number) {
+    const proforma = await this.prisma.proforma.findUnique({
+      where: { id: proformaId },
+      select: { numero: true, cliente_id: true, estado: true, firmas: { select: { rol: true } } },
+    });
+    if (!proforma) {
+      throw new BadRequestException('La proforma seleccionada no existe.');
+    }
+    if (proforma.cliente_id !== clienteId) {
+      throw new BadRequestException(
+        `La proforma ${proforma.numero} es de otro cliente. Seleccione una proforma del cliente de la orden.`,
+      );
+    }
+    if (proforma.estado === 'CANCELADA' || proforma.estado === 'VENCIDA') {
+      throw new BadRequestException(
+        `La proforma ${proforma.numero} está ${proforma.estado === 'CANCELADA' ? 'cancelada' : 'vencida'}; no se puede usar para una orden.`,
+      );
+    }
+    const roles = new Set(proforma.firmas.map((f) => f.rol));
+    if (!roles.has('SERVICIO_CLIENTE') || !roles.has('JEFE_SEC')) {
+      throw new BadRequestException(
+        `La proforma ${proforma.numero} aún no está firmada por Servicio al Cliente y el Jefe de SEC. Fírmela antes de crear la orden.`,
+      );
+    }
+  }
+
   private async resolverProformaSync(
     proformaId: number | null | undefined,
   ): Promise<
@@ -775,7 +841,18 @@ export class RecepcionEquiposService {
   }
 
   async update(id: number, dto: UpdateOrdenTrabajoDto) {
-    await this.findOne(id);
+    const actual = await this.findOne(id);
+
+    // RF-01: a una orden que ya tiene proforma no se le puede quitar. Las
+    // órdenes antiguas sin proforma se siguen pudiendo editar.
+    if (dto.proforma_id === null && actual.proforma_id != null) {
+      throw new BadRequestException(
+        'No se puede quitar la proforma de la orden de trabajo; puede cambiarla por otra proforma firmada del cliente.',
+      );
+    }
+    if (typeof dto.proforma_id === 'number' && dto.proforma_id !== actual.proforma_id) {
+      await this.validarProformaParaOrden(dto.proforma_id, dto.cliente_id ?? actual.cliente_id);
+    }
 
     const { equipos, equipos_eliminar, proforma_id, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
