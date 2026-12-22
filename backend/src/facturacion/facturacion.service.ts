@@ -23,6 +23,7 @@ import { RegistrarCompensacionDto } from './dto/registrar-compensacion.dto';
 import { ResolverAutorizacionCompensacionDto } from './dto/resolver-autorizacion-compensacion.dto';
 import { CreateNotaEntregaDto } from './dto/create-nota-entrega.dto';
 import { repartirComprobante } from './repartir-comprobante';
+import { topeDeOrden, validarTope } from './tope-orden';
 import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
@@ -733,7 +734,7 @@ export class FacturacionService {
       },
     });
     if (!orden) throw new NotFoundException(`Orden de trabajo ${id} no encontrada`);
-    return orden;
+    return { ...orden, tope: await topeDeOrden(this.prisma, id) };
   }
 
   async updateProforma(id: number, dto: UpdateProformaDto) {
@@ -851,6 +852,8 @@ export class FacturacionService {
     const vencimiento = new Date(fechaEmision);
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
+    if (ordenId) await validarTope(this.prisma, ordenId, total);
+
     return this.crearConNumeroUnico(
       async () => dto.numero ?? (await this.generarNumeroSecuencia('factura')),
       async (numero) => {
@@ -943,6 +946,8 @@ export class FacturacionService {
     const vencimiento = new Date(fechaEmision);
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
+    if (ordenId) await validarTope(this.prisma, ordenId, datos.total);
+
     const guardado = this.guardarArchivo(file, 'facturas', datos.numero);
 
     const factura = await this.prisma.factura.create({
@@ -1019,7 +1024,16 @@ export class FacturacionService {
   }
 
   async updateFactura(id: number, dto: UpdateFacturaDto) {
-    await this.findOneFactura(id);
+    const previa = await this.findOneFactura(id);
+    // Reactivar una factura anulada vuelve a sumar al valor de la orden.
+    if (
+      previa.estado === 'ANULADA' &&
+      dto.estado &&
+      dto.estado !== 'ANULADA' &&
+      previa.orden_trabajo_id
+    ) {
+      await validarTope(this.prisma, previa.orden_trabajo_id, this.n(previa.total));
+    }
     const data: any = {
       estado: dto.estado,
       notas: dto.notas,
