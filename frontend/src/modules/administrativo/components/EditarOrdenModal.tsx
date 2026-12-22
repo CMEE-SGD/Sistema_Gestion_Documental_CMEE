@@ -101,6 +101,8 @@ type EquipoDetalleConSubArea = OrdenTrabajoDetalle['equipos'][number] & {
 };
 
 export default function EditarOrdenModal({ orden, onClose }: Props) {
+  // Número guardado de la orden: si lo asignó el sistema (OT-año-número), no se edita.
+  const ordenNumeroOriginal = orden?.orden_trabajo_fisica ?? '';
   const queryClient = useQueryClient();
   const { alert, pedirMotivo } = useAlert();
   const { toast } = useToast();
@@ -448,15 +450,23 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-foreground">
-                    N° Orden Física <span className="text-destructive">*</span>
+                    N° de orden <span className="text-destructive">*</span>
                   </label>
+                  {/* El número que asigna el sistema (OT-año-número) no se edita;
+                      las órdenes anteriores conservan su número a mano. */}
                   <input
                     type="text"
                     value={header.orden_trabajo_fisica}
+                    readOnly={/^OT-\d{4}-\d+$/.test(ordenNumeroOriginal)}
+                    title={
+                      /^OT-\d{4}-\d+$/.test(ordenNumeroOriginal)
+                        ? 'Número asignado por el sistema; no se puede cambiar'
+                        : undefined
+                    }
                     onChange={(e) =>
                       setHeader({ ...header, orden_trabajo_fisica: e.target.value })
                     }
-                    className={`${inputClass('orden_trabajo_fisica')} font-bold text-red-600`}
+                    className={`${inputClass('orden_trabajo_fisica')} font-bold text-red-600 read-only:bg-muted/40`}
                   />
                   {errors.orden_trabajo_fisica && (
                     <p className="mt-1 text-xs text-destructive">

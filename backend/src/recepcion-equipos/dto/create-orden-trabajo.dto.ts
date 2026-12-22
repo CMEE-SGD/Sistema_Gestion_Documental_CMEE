@@ -10,9 +10,11 @@ import { Type } from 'class-transformer';
 import { CreateEquipoRecepcionDto } from './create-equipo-recepcion.dto';
 
 export class CreateOrdenTrabajoDto {
+  // RF-28: el número lo asigna el sistema al guardar (OT-AAAA-NNNN). Si llega
+  // un valor se ignora; el campo se acepta para no romper clientes antiguos.
   @IsString()
-  @IsNotEmpty({ message: 'El número de orden física es obligatorio' })
-  orden_trabajo_fisica: string;
+  @IsOptional()
+  orden_trabajo_fisica?: string;
 
   @IsInt()
   @IsNotEmpty({ message: 'Debe seleccionar un cliente' })

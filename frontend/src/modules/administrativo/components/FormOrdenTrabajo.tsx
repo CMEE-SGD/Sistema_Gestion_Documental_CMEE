@@ -316,8 +316,6 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
 
-    if (!header.orden_trabajo_fisica.trim())
-      errs.orden_trabajo_fisica = 'El número de orden es obligatorio';
     if (!header.cliente_id) errs.cliente_id = 'Seleccione un cliente';
     // RF-01 / RF-12: la orden nace de una proforma firmada del cliente.
     if (!header.proforma_id)
@@ -356,8 +354,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
 
     setIsSubmitting(true);
     try {
-      await api.post('/recepcion-equipos', {
-        orden_trabajo_fisica: header.orden_trabajo_fisica.trim(),
+      const res = await api.post<{ orden_trabajo_fisica?: string }>('/recepcion-equipos', {
         n_proforma: header.n_proforma.trim() || undefined,
         proforma_id: header.proforma_id
           ? Number(header.proforma_id)
@@ -388,7 +385,11 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
         })),
       });
 
-      toast({ message: 'Orden de trabajo guardada correctamente.' });
+      toast({
+        message: res.data?.orden_trabajo_fisica
+          ? `Orden de trabajo ${res.data.orden_trabajo_fisica} guardada correctamente.`
+          : 'Orden de trabajo guardada correctamente.',
+      });
       onSuccess();
     } catch (err: unknown) {
       const apiErr = err as { response?: { data?: { message?: string } } };
@@ -422,24 +423,14 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
 
         {/* PATCH: grid de 4 columnas para los campos de cabecera */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {/* N° Orden Física */}
+          {/* N° de orden: lo asigna el sistema al guardar (RF-28) */}
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground">
-              N° Orden Física <span className="text-destructive">*</span>
+              N° de orden
             </label>
-            <input
-              type="text"
-              name="orden_trabajo_fisica"
-              placeholder="Ej: 0013679"
-              value={header.orden_trabajo_fisica}
-              onChange={handleHeaderChange}
-              className={`${inputClass('orden_trabajo_fisica')} font-bold text-red-600`}
-            />
-            {errors.orden_trabajo_fisica && (
-              <p className="mt-1 text-xs text-destructive">
-                {errors.orden_trabajo_fisica}
-              </p>
-            )}
+            <div className="flex min-h-[38px] items-center rounded-md border border-dashed border-input bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              Se asigna al guardar (OT-año-número)
+            </div>
           </div>
 
           {/* N° Proforma */}

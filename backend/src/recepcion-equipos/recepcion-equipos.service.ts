@@ -473,17 +473,33 @@ export class RecepcionEquiposService {
     }
   }
 
-  async create(dto: CreateOrdenTrabajoDto) {
-    const existe = await this.prisma.ordenTrabajo.findUnique({
-      where: { orden_trabajo_fisica: dto.orden_trabajo_fisica },
+  /**
+   * RF-28: siguiente número de orden del año, OT-AAAA-NNNN. La numeración
+   * empieza desde 1 cada año; el año va en el número para que no se repita.
+   * El año es el de Ecuador (America/Guayaquil), no el del servidor. Las
+   * órdenes anteriores conservan su número (no empiezan con "OT-").
+   */
+  private async siguienteNumeroOrden(
+    tx: Pick<PrismaService, 'ordenTrabajo'> = this.prisma,
+  ): Promise<string> {
+    const anio = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Guayaquil',
+      year: 'numeric',
+    }).format(new Date());
+    const prefijo = `OT-${anio}-`;
+    const existentes = await tx.ordenTrabajo.findMany({
+      where: { orden_trabajo_fisica: { startsWith: prefijo } },
+      select: { orden_trabajo_fisica: true },
     });
+    // Se compara como número (no como texto) por si un año pasa de 9999.
+    const mayor = existentes.reduce((max, o) => {
+      const n = Number(o.orden_trabajo_fisica.slice(prefijo.length));
+      return Number.isFinite(n) && n > max ? n : max;
+    }, 0);
+    return `${prefijo}${String(mayor + 1).padStart(4, '0')}`;
+  }
 
-    if (existe) {
-      throw new ConflictException(
-        `La Orden Física #${dto.orden_trabajo_fisica} ya está registrada en el sistema.`,
-      );
-    }
-
+  async create(dto: CreateOrdenTrabajoDto) {
     await this.validarDatosCliente(dto.cliente_id);
     // RF-01 / RF-12: toda OT nace de una proforma firmada del mismo cliente.
     if (dto.proforma_id == null) {
@@ -493,17 +509,22 @@ export class RecepcionEquiposService {
     }
     await this.validarProformaParaOrden(dto.proforma_id, dto.cliente_id);
 
-    const { equipos, proforma_id, ...header } = dto;
+    const { equipos, proforma_id, orden_trabajo_fisica: _numeroIgnorado, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
 
     await this.validarSubAreasDeEquipos(equipos);
     this.validarEnlacesDeEquipos(equipos);
 
+    // Si dos personas guardan a la vez y les toca el mismo número, la base lo
+    // rechaza por duplicado y se reintenta con el siguiente.
+    for (let intento = 1; ; intento++) {
     try {
       const orden = await this.prisma.$transaction(async (tx) => {
+        const numero = await this.siguienteNumeroOrden(tx);
         const creada = await tx.ordenTrabajo.create({
           data: {
             ...header,
+            orden_trabajo_fisica: numero,
             ...proformaSync,
             fecha_ingreso: toDate(dto.fecha_ingreso),
             equipos: {
@@ -539,15 +560,17 @@ export class RecepcionEquiposService {
       this.notificacionesService.notificarRecepcionActualizada();
       return orden;
     } catch (error: any) {
+      if (error?.code === 'P2002' && intento < 5) continue;
       if (error?.code === 'P2002') {
         throw new ConflictException(
-          `La Orden Física #${dto.orden_trabajo_fisica} ya está registrada en el sistema.`,
+          'No se pudo asignar un número de orden libre. Intente guardar de nuevo.',
         );
       }
       throw new BadRequestException(
         'Error al crear la orden de trabajo: ' +
           (error.message || 'Error de base de datos'),
       );
+    }
     }
   }
 
@@ -842,6 +865,22 @@ export class RecepcionEquiposService {
 
   async update(id: number, dto: UpdateOrdenTrabajoDto) {
     const actual = await this.findOne(id);
+
+    // RF-28: el número que asigna el sistema (OT-AAAA-NNNN) no se cambia, y a
+    // mano no se puede escribir uno con ese formato (chocaría con la numeración).
+    const numeroNuevo = dto.orden_trabajo_fisica?.trim();
+    if (numeroNuevo && numeroNuevo !== actual.orden_trabajo_fisica) {
+      if (/^OT-\d{4}-\d+$/.test(actual.orden_trabajo_fisica)) {
+        throw new BadRequestException(
+          'El número de una orden asignado por el sistema no se puede cambiar.',
+        );
+      }
+      if (/^OT-/i.test(numeroNuevo)) {
+        throw new BadRequestException(
+          'Los números que empiezan con "OT-" los asigna el sistema; no se pueden escribir a mano.',
+        );
+      }
+    }
 
     // RF-01: a una orden que ya tiene proforma no se le puede quitar. Las
     // órdenes antiguas sin proforma se siguen pudiendo editar.
