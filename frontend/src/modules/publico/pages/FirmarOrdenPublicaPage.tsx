@@ -45,6 +45,10 @@ export default function FirmarOrdenPublicaPage() {
   const [orden, setOrden] = useState<{ numero: string; firmante: string } | null>(null);
   const [documento, setDocumento] = useState<Uint8Array | null>(null);
   const [vistaUrl, setVistaUrl] = useState('');
+  // Dos formas de firmar: aquí con el .p12, o con otro programa (token, firma
+  // en la nube, FirmaEC) y subiendo el PDF. El servidor verifica igual ambas.
+  const [modo, setModo] = useState<'aqui' | 'subir'>('aqui');
+  const [externo, setExterno] = useState<File | null>(null);
   const [p12, setP12] = useState<File | null>(null);
   const [clave, setClave] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -74,16 +78,23 @@ export default function FirmarOrdenPublicaPage() {
     }
   };
 
+  const listo = modo === 'aqui' ? !!p12 && !!clave : !!externo;
+
   const firmar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orden || !documento || !p12 || !clave || ocupado) return;
+    if (!orden || !documento || !listo || ocupado) return;
     setOcupado(true);
     setError('');
     try {
-      const { firmarPdfConP12 } = await import('../../../shared/utils/firmarPdf');
-      const pdf = await firmarPdfConP12(documento, p12, clave, `Orden ${orden.numero} - Entrega cliente`, {
-        posicion: await posicionSelloCliente(),
-      });
+      let pdf: Uint8Array;
+      if (modo === 'aqui') {
+        const { firmarPdfConP12 } = await import('../../../shared/utils/firmarPdf');
+        pdf = await firmarPdfConP12(documento, p12!, clave, `Orden ${orden.numero} - Entrega cliente`, {
+          posicion: await posicionSelloCliente(),
+        });
+      } else {
+        pdf = new Uint8Array(await externo!.arrayBuffer());
+      }
       const datos = new FormData();
       datos.append('cedula', cedula);
       datos.append('file', new Blob([pdf as BlobPart], { type: 'application/pdf' }), `${orden.numero}.pdf`);
@@ -140,20 +151,57 @@ export default function FirmarOrdenPublicaPage() {
             <a href={vistaUrl} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:underline">
               Abrir el documento en otra pestaña
             </a>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className={labelCls} htmlFor="pub-p12">Certificado (.p12) *</label>
-                <input id="pub-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} required />
+            <fieldset className="flex flex-wrap gap-4 text-sm text-slate-700">
+              <legend className={labelCls}>¿Cómo va a firmar?</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="modo" checked={modo === 'aqui'} onChange={() => { setModo('aqui'); setError(''); }} />
+                Aquí, con mi archivo .p12
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="modo" checked={modo === 'subir'} onChange={() => { setModo('subir'); setError(''); }} />
+                Con otro programa y subo el PDF firmado
+              </label>
+            </fieldset>
+
+            {modo === 'aqui' ? (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className={labelCls} htmlFor="pub-p12">Certificado (.p12) *</label>
+                    <input id="pub-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} />
+                  </div>
+                  <div>
+                    <label className={labelCls} htmlFor="pub-clave">Contraseña del certificado *</label>
+                    <input id="pub-clave" type="password" autoComplete="off" className={inputCls} value={clave} onChange={(e) => setClave(e.target.value)} />
+                  </div>
+                </div>
+                <p className="text-xs text-slate-400">El certificado y la contraseña no se envían al servidor.</p>
+              </>
+            ) : (
+              <div className="space-y-3 text-sm text-slate-600">
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>
+                    <a href={vistaUrl} download={`${orden.numero}.pdf`} className="text-blue-600 hover:underline">
+                      Descargue la orden
+                    </a>
+                    .
+                  </li>
+                  <li>
+                    Fírmela con su programa de firma (token, firma en la nube, FirmaEC u otro), en el recuadro
+                    «Entrega conforme cliente». No la imprima ni la guarde como un PDF nuevo.
+                  </li>
+                  <li>Suba aquí el archivo firmado.</li>
+                </ol>
+                <div>
+                  <label className={labelCls} htmlFor="pub-pdf">PDF firmado *</label>
+                  <input id="pub-pdf" type="file" accept=".pdf,application/pdf" className={inputCls} onChange={(e) => setExterno(e.target.files?.[0] ?? null)} />
+                </div>
               </div>
-              <div>
-                <label className={labelCls} htmlFor="pub-clave">Contraseña del certificado *</label>
-                <input id="pub-clave" type="password" autoComplete="off" className={inputCls} value={clave} onChange={(e) => setClave(e.target.value)} required />
-              </div>
-            </div>
-            <p className="text-xs text-slate-400">El certificado y la contraseña no se envían al servidor.</p>
+            )}
             <div className="flex justify-end">
-              <button type="submit" disabled={!p12 || !clave || ocupado} className={btnPrimarioCls}>
-                {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Firmar
+              <button type="submit" disabled={!listo || ocupado} className={btnPrimarioCls}>
+                {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
+                {modo === 'aqui' ? 'Firmar' : 'Enviar documento firmado'}
               </button>
             </div>
           </form>
