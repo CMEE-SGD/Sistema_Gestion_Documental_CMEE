@@ -14,6 +14,7 @@ import ClienteFormModal, {
   type ClienteInstitucionalCreado,
 } from './ClienteFormModal';
 
+import FotosEquipo, { useMinimoFotos, type FotoEquipo } from './FotosEquipo';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 // ---------------------------------------------------------------------------
 // Types
@@ -51,6 +52,7 @@ interface EquipoForm {
   laboratorio_id: string;
   sub_area_id: string;
   fecha_ingreso_laboratorio: string;
+  fotos: FotoEquipo[];
 }
 
 interface HeaderForm {
@@ -103,11 +105,13 @@ const equipoVacio = (): EquipoForm => ({
   laboratorio_id: '',
   sub_area_id: '',
   fecha_ingreso_laboratorio: '',
+  fotos: [],
 });
 
 export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   const { alert } = useAlert();
   const { toast } = useToast();
+  const minimoFotos = useMinimoFotos();
   const [clientes, setClientes] = useState<ClienteOption[]>([]);
   const [laboratorios, setLaboratorios] = useState<LaboratorioOption[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -267,6 +271,9 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     });
   };
 
+  const cambiarFotos = (uid: string, cambio: (fotos: FotoEquipo[]) => FotoEquipo[]) =>
+    setEquipos((prev) => prev.map((eq) => (eq.uid === uid ? { ...eq, fotos: cambio(eq.fotos) } : eq)));
+
   const addEquipo = () => {
     setEquipos((prev) => [...prev, equipoVacio()]);
   };
@@ -335,6 +342,8 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     equipos.forEach((eq, i) => {
       if (!eq.equipo_descripcion.trim())
         errs[`equipos.${i}.equipo_descripcion`] = 'Descripción requerida';
+      if (!eq.principalUid && eq.fotos.length < minimoFotos)
+        errs[`equipos.${i}.fotos`] = `Agregue al menos ${minimoFotos} foto(s)`;
       if (!eq.laboratorio_id)
         errs[`equipos.${i}.laboratorio_id`] = 'Seleccione un laboratorio';
       else {
@@ -398,6 +407,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : undefined,
           fecha_ingreso_laboratorio:
             eq.fecha_ingreso_laboratorio || undefined,
+          foto_ids: eq.principalUid ? undefined : eq.fotos.map((f) => f.id),
         })),
       });
 
@@ -601,6 +611,9 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                 {/* PATCH: min-w por columna para legibilidad */}
                 <th className="px-3 py-3 min-w-[140px]">Código CMEE</th>
                 <th className="px-3 py-3 min-w-[180px]">Descripción</th>
+                <th className="px-3 py-3 min-w-[110px]">
+                  Fotos{minimoFotos > 0 && <span className="text-destructive"> *</span>}
+                </th>
                 <th className="px-3 py-3 min-w-[120px]">Marca</th>
                 <th className="px-3 py-3 min-w-[120px]">Modelo</th>
                 <th className="px-3 py-3 min-w-[120px]">Serie</th>
@@ -650,6 +663,18 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                       <p className="mt-1 text-xs font-medium text-sky-700">
                         ↳ Mismo equipo, en otro laboratorio
                       </p>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 align-top">
+                    {!eq.principalUid && (
+                      <FotosEquipo
+                        fotos={eq.fotos}
+                        onAdd={(foto) => cambiarFotos(eq.uid, (f) => [...f, foto])}
+                        onRemove={(id) => cambiarFotos(eq.uid, (f) => f.filter((x) => x.id !== id))}
+                      />
+                    )}
+                    {errors[`equipos.${i}.fotos`] && (
+                      <p className="mt-1 text-xs text-destructive">{errors[`equipos.${i}.fotos`]}</p>
                     )}
                   </td>
                   <td className="px-3 py-2.5 align-top">

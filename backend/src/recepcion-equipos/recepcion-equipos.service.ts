@@ -15,7 +15,7 @@ import { AsignarTecnicoDto } from './dto/asignar-tecnico.dto';
 import { TransicionEstadoDto } from './dto/transicion-estado.dto';
 import { EntregarOrdenDto } from './dto/entregar-orden.dto';
 import { CambiarFaseAdminDto } from './dto/cambiar-fase-admin.dto';
-import { EstadoRecepcion } from '@prisma/client';
+import { EstadoRecepcion, Prisma } from '@prisma/client';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import {
   notificarResponsablesEquipo,
@@ -24,6 +24,7 @@ import {
 import { RegistrarFechasCalibracionDto } from './dto/registrar-fechas-calibracion.dto';
 import { GuardarNotaEntregaDto } from './dto/guardar-nota-entrega.dto';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
+import { borrarArchivosFoto, exigirFotos } from './fotos';
 
 /** Lo que aparece en el PDF de la orden, para saber si una edición lo cambia. */
 function huellaImpresa(orden: any): string {
@@ -76,6 +77,10 @@ function construirOrdenInclude(equipoWhere?: object) {
         sub_area: { select: { id: true, nombre: true } },
         tecnico: { select: { id: true, nombre: true, apellidos: true } },
         certificados: { select: { id: true } },
+        fotos: {
+          select: { id: true, archivo: true, nombre_original: true },
+          orderBy: { id: 'asc' as const },
+        },
         equipo_principal: {
           select: {
             id: true,
@@ -539,6 +544,14 @@ export class RecepcionEquiposService {
 
     await this.validarSubAreasDeEquipos(equipos);
     this.validarEnlacesDeEquipos(equipos);
+    // RF-16: cada equipo físico entra con fotos (las filas "en otro
+    // laboratorio" son el mismo equipo, no repiten fotos).
+    for (const equipo of equipos) {
+      if (equipo.equipo_principal_indice == null) {
+        exigirFotos(new Set(equipo.foto_ids).size, equipo.equipo_descripcion);
+      }
+    }
+    await this.validarFotosNuevas(equipos.flatMap((e) => e.foto_ids ?? []));
 
     // Si dos personas guardan a la vez y les toca el mismo número, la base lo
     // rechaza por duplicado y se reintenta con el siguiente.
@@ -555,7 +568,7 @@ export class RecepcionEquiposService {
             equipos: {
               create: equipos.map((equipo) => {
                 // `equipo_principal_indice` solo sirve para enlazar (abajo).
-                const { equipo_principal_indice: _ignorado, ...datos } = equipo;
+                const { equipo_principal_indice: _ignorado, foto_ids: _fotos, ...datos } = equipo;
                 return {
                   ...datos,
                   fecha_ingreso_laboratorio: toDate(datos.fecha_ingreso_laboratorio),
@@ -565,6 +578,10 @@ export class RecepcionEquiposService {
           },
           include: { equipos: { select: { id: true }, orderBy: { id: 'asc' as const } } },
         });
+
+        for (let i = 0; i < equipos.length; i++) {
+          await this.asignarFotos(tx, creada.equipos[i].id, equipos[i].foto_ids);
+        }
 
         // Las filas "mismo equipo en otro laboratorio" se enlazan a su principal
         // (los equipos se crean en el orden recibido, así que por posición).
@@ -658,6 +675,68 @@ export class RecepcionEquiposService {
       data: { estado: 'ACEPTADA' },
     });
     return { proforma_id: proforma.id, n_proforma: proforma.numero };
+  }
+
+  /** Las fotos que se van a guardar deben existir y no ser de otro equipo. */
+  private async validarFotosNuevas(ids: number[]) {
+    if (ids.length === 0) return;
+    const libres = await this.prisma.fotoEquipo.count({
+      where: { id: { in: ids }, equipo_id: null },
+    });
+    if (libres !== ids.length) {
+      throw new BadRequestException(
+        'Alguna foto ya no está disponible o está repetida. Vuelva a subirla.',
+      );
+    }
+  }
+
+  private async asignarFotos(tx: Prisma.TransactionClient, equipoId: number, ids?: number[]) {
+    if (!ids?.length) return;
+    await tx.fotoEquipo.updateMany({
+      where: { id: { in: ids }, equipo_id: null },
+      data: { equipo_id: equipoId },
+    });
+  }
+
+  /**
+   * Al editar, `foto_ids` es la lista completa de fotos de ese equipo. Devuelve
+   * las que se quitaron. A un equipo antiguo sin fotos no se le exigen; a uno
+   * nuevo sí, y ninguno puede quedar por debajo del mínimo al quitar fotos.
+   */
+  private async validarFotosAlEditar(
+    ordenId: number,
+    equipos: {
+      id?: number;
+      equipo_principal_id?: number;
+      equipo_descripcion?: string;
+      foto_ids?: number[];
+    }[],
+  ) {
+    const actuales = await this.prisma.fotoEquipo.findMany({
+      where: { equipo: { orden_trabajo_id: ordenId } },
+      select: { id: true, equipo_id: true, archivo: true },
+    });
+    const quitadas: { id: number; archivo: string }[] = [];
+    const nuevas: number[] = [];
+
+    for (const equipo of equipos) {
+      const nombre = equipo.equipo_descripcion ?? '';
+      if (!equipo.id) {
+        if (!equipo.equipo_principal_id) exigirFotos(new Set(equipo.foto_ids).size, nombre);
+        nuevas.push(...(equipo.foto_ids ?? []));
+        continue;
+      }
+      if (!equipo.foto_ids) continue;
+      const propias = actuales.filter((f) => f.equipo_id === equipo.id);
+      const pedidas = new Set(equipo.foto_ids);
+      const fuera = propias.filter((f) => !pedidas.has(f.id));
+      if (fuera.length > 0 && pedidas.size < propias.length) exigirFotos(pedidas.size, nombre);
+      quitadas.push(...fuera);
+      nuevas.push(...equipo.foto_ids.filter((f) => !propias.some((p) => p.id === f)));
+    }
+
+    await this.validarFotosNuevas(nuevas);
+    return quitadas;
   }
 
   /**
@@ -986,6 +1065,13 @@ export class RecepcionEquiposService {
       }
     }
 
+    const fotosQuitadas = await this.validarFotosAlEditar(id, equipos ?? []);
+    // Las de los equipos eliminados se borran solas en la base; aquí, el archivo.
+    const fotosDeEliminados = await this.prisma.fotoEquipo.findMany({
+      where: { equipo_id: { in: equiposAEliminar.map((e) => e.id) } },
+      select: { archivo: true },
+    });
+
     try {
       const orden = await this.prisma.$transaction(async (tx) => {
         // 1) Cabecera de la orden
@@ -1033,8 +1119,9 @@ export class RecepcionEquiposService {
                 where: { id: equipo.id },
                 data: dataEquipo,
               });
+              await this.asignarFotos(tx, equipo.id, equipo.foto_ids);
             } else {
-              await tx.equipoRecepcion.create({
+              const nuevo = await tx.equipoRecepcion.create({
                 data: {
                   ...dataEquipo,
                   orden_trabajo_id: id,
@@ -1044,8 +1131,15 @@ export class RecepcionEquiposService {
                     : {}),
                 },
               });
+              await this.asignarFotos(tx, nuevo.id, equipo.foto_ids);
             }
           }
+        }
+
+        if (fotosQuitadas.length > 0) {
+          await tx.fotoEquipo.deleteMany({
+            where: { id: { in: fotosQuitadas.map((f) => f.id) } },
+          });
         }
 
         // 3) Equipos quitados en el formulario (el historial de fases del
@@ -1071,6 +1165,7 @@ export class RecepcionEquiposService {
         }
         return despues;
       });
+      await borrarArchivosFoto([...fotosQuitadas, ...fotosDeEliminados]);
       this.notificacionesService.notificarRecepcionActualizada();
       return orden;
     } catch (error: any) {
@@ -1138,6 +1233,10 @@ export class RecepcionEquiposService {
           select: { id: true },
         });
         const equipoIds = equipos.map((e) => e.id);
+        const fotos = await tx.fotoEquipo.findMany({
+          where: { equipo_id: { in: equipoIds } },
+          select: { archivo: true },
+        });
 
         if (equipoIds.length > 0) {
           await tx.firmaDigital.deleteMany({
@@ -1154,10 +1253,11 @@ export class RecepcionEquiposService {
           });
         }
 
-        return tx.ordenTrabajo.delete({ where: { id } });
+        return { orden: await tx.ordenTrabajo.delete({ where: { id } }), fotos };
       });
+      await borrarArchivosFoto(eliminada.fotos);
       this.notificacionesService.notificarRecepcionActualizada();
-      return eliminada;
+      return eliminada.orden;
     } catch (error: any) {
       throw new BadRequestException(
         'Error al eliminar la orden de trabajo: ' +

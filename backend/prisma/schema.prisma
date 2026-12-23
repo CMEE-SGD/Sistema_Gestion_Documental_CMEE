@@ -974,6 +974,9 @@ model OrdenTrabajo {
 model EquipoRecepcion {
   id Int @id @default(autoincrement())
 
+  /// Fotos del estado en que se recibió el equipo (RF-16).
+  fotos FotoEquipo[]
+
   // FK a la cabecera
   orden_trabajo_id Int
   orden_trabajo    OrdenTrabajo @relation(fields: [orden_trabajo_id], references: [id])
@@ -2628,4 +2631,19 @@ model EnlaceFirmaOrden {
 
   @@index([orden_id])
   @@map("enlaces_firma_orden")
+}
+
+/// Foto de un equipo al ingresar. Sin `equipo_id` es una foto recién subida que
+/// todavía no se ha guardado con ninguna orden.
+model FotoEquipo {
+  id              Int              @id @default(autoincrement())
+  equipo_id       Int?
+  equipo          EquipoRecepcion? @relation(fields: [equipo_id], references: [id], onDelete: Cascade)
+  archivo         String           @db.VarChar(100)
+  nombre_original String           @db.VarChar(255)
+  subido_por_id   Int?
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([equipo_id])
+  @@map("fotos_equipo")
 }

@@ -6,6 +6,8 @@ import {
   IsEnum,
   IsDateString,
   IsIn,
+  IsArray,
+  ArrayMaxSize,
   Min,
 } from 'class-validator';
 import { EstadoRecepcion } from '@prisma/client';
@@ -69,4 +71,11 @@ export class CreateEquipoRecepcionDto {
   @Min(0)
   @IsOptional()
   equipo_principal_indice?: number;
+
+  // Ids de las fotos (ya subidas) del equipo. Ver recepcion-equipos/fotos.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsInt({ each: true })
+  foto_ids?: number[];
 }
