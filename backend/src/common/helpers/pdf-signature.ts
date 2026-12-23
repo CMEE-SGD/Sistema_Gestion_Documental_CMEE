@@ -1,5 +1,6 @@
 import * as forge from 'node-forge';
 import { extractSignature, findByteRange } from '@signpdf/utils';
+import { emitidoPorCertificadora } from './cadena-certificados';
 
 export interface DatosCertificadoFirmante {
   titular: string;
@@ -169,6 +170,20 @@ function verificarFirmaEnIndice(
         valido: false,
         error:
           'El certificado usado para firmar está fuera de su período de vigencia.',
+      };
+    }
+
+    // Los bytes originales de cada certificado, en el mismo orden que
+    // `mensaje.certificates`.
+    const enDer = (captura.certificates.value as forge.asn1.Asn1[]).map((c) =>
+      Buffer.from(forge.asn1.toDer(c).getBytes(), 'binary'),
+    );
+    const firmanteDer = enDer[mensaje.certificates.indexOf(certificadoFirmante)];
+    if (!emitidoPorCertificadora(firmanteDer, enDer)) {
+      return {
+        valido: false,
+        error:
+          'El certificado no fue emitido por una entidad de certificación autorizada en Ecuador (no se aceptan certificados autofirmados).',
       };
     }
 
