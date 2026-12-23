@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, FileSignature, Link2, Loader2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } from '../../../shared/utils/ordenTrabajoPdf';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
 
@@ -136,6 +137,14 @@ export default function FirmaOrdenTrabajo({ orden }: { orden: Parameters<typeof 
             Firmar como quien recibe
           </button>
         </div>
+      )}
+
+      {cmee && (
+        <BotonEnviarCorreo
+          documento="orden"
+          id={orden.id}
+          etiqueta={cliente ? 'Enviar orden firmada por correo' : 'Enviar enlace de firma por correo'}
+        />
       )}
 
       {cmee && !cliente && (

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { useQuery } from '@tanstack/react-query';
 import { Archive, ChevronLeft, ChevronRight, Eye, Inbox, Search, Wallet } from 'lucide-react';
 import { cn } from '../../../shared/utils/utils';
@@ -442,6 +443,7 @@ export default function ArchivadasPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-center">
                       {f.certificadoId !== null ? (
+                        <span className="inline-flex items-center gap-1">
                         <Button
                           variant="outline"
                           size="sm"
@@ -454,6 +456,8 @@ export default function ArchivadasPage() {
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
+                        <BotonEnviarCorreo documento="certificado" id={f.certificadoId} etiqueta="Enviar certificado" compacto />
+                        </span>
                       ) : (
                         <span className="italic text-muted-foreground">—</span>
                       )}

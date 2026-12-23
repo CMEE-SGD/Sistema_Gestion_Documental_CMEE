@@ -2647,3 +2647,18 @@ model FotoEquipo {
   @@index([equipo_id])
   @@map("fotos_equipo")
 }
+
+/// Registro de cada documento enviado por correo a un cliente (RF-03).
+model EnvioCorreo {
+  id             Int      @id @default(autoincrement())
+  /// PROFORMA, ORDEN, FIRMA_ORDEN, CERTIFICADO o FACTURA.
+  tipo           String   @db.VarChar(20)
+  referencia_id  Int
+  documento      String   @db.VarChar(255)
+  destinatario   String   @db.VarChar(150)
+  enviado_por_id Int?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([tipo, referencia_id])
+  @@map("envios_correo")
+}

@@ -10,5 +10,6 @@ import { NotificacionesModule } from '../notificaciones/notificaciones.module';
   imports: [NotificacionesModule],
   controllers: [FotosEquipoController, RecepcionEquiposController, FirmaOrdenController, FirmaOrdenPublicaController, VerificarOrdenController],
   providers: [RecepcionEquiposService, FirmaOrdenService],
+  exports: [FirmaOrdenService],
 })
 export class RecepcionEquiposModule {}

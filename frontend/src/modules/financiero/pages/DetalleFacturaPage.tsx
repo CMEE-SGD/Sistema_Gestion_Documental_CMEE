@@ -4,6 +4,7 @@
 // la lectura; debajo quedan las acciones operativas del sistema: cobros
 // (pagos + compensación), nota de entrega y cambio de estado.
 
+import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -361,6 +362,9 @@ export default function DetalleFacturaPage() {
           >
             <FileDown className="h-3.5 w-3.5" /> Ver XML
           </a>
+        )}
+        {factura.ruta_xml && factura.estado !== 'ANULADA' && (
+          <BotonEnviarCorreo documento="factura" id={factura.id} />
         )}
         {false && (factura as any)?.comprobante_ruta && (
           <a
