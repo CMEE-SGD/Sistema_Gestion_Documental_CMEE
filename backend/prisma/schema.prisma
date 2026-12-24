@@ -986,6 +986,9 @@ model EquipoRecepcion {
   equipo_descripcion String  @db.VarChar(200)
   codigo_serie       String? @db.VarChar(100)
 
+  /// Posición del ítem de la proforma que se recibió con esta fila (RF-01).
+  proforma_item Int?
+
   // Nuevos campos del detalle (formato Excel legacy)
   codigo_cmee                String?                       @db.VarChar(50)
   marca                      String?                       @db.VarChar(100)

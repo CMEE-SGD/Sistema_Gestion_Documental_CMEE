@@ -911,6 +911,8 @@ interface FilaDetalle {
   concepto: string;
   cantidad: number;
   precio: number;
+  /** Equipo que cobra la línea, cuando la factura sale de una orden. */
+  equipo_recepcion_id?: number;
 }
 
 function ModalFacturaManual({
@@ -955,6 +957,7 @@ function ModalFacturaManual({
         concepto: eq.equipo_descripcion,
         cantidad: 1,
         precio: 0,
+        equipo_recepcion_id: eq.id,
       }));
     }
     if (montoBase != null) {
@@ -1013,6 +1016,7 @@ function ModalFacturaManual({
             concepto: f.concepto,
             cantidad: f.cantidad,
             precio_unitario: f.precio,
+            equipo_recepcion_id: f.equipo_recepcion_id,
           })),
       });
       return res.data;
@@ -1033,6 +1037,14 @@ function ModalFacturaManual({
   });
 
   const invalido = clienteId === '' || filas.every((f) => !f.concepto.trim());
+
+  // RF-01: de una orden solo se pueden cobrar sus equipos. Los que se quitaron
+  // (porque van en otra factura) se pueden volver a agregar.
+  const nombreEquipo = (id: number) =>
+    equiposIniciales?.find((e) => e.id === id)?.equipo_descripcion;
+  const equiposQuitados = (equiposIniciales ?? []).filter(
+    (e) => !filas.some((f) => f.equipo_recepcion_id === e.id),
+  );
 
   return (
     <ModalShell titulo="Registrar factura manualmente" onClose={onClose}>
@@ -1073,13 +1085,18 @@ function ModalFacturaManual({
               <button
                 type="button"
                 onClick={() =>
-                  setFilas([
-                    {
-                      concepto: 'Servicios de calibración',
-                      cantidad: 1,
-                      precio: montoBase,
-                    },
-                  ])
+                  setFilas((prev) => {
+                    if (!equiposIniciales?.length) {
+                      return [{ concepto: 'Servicios de calibración', cantidad: 1, precio: montoBase }];
+                    }
+                    // Se reparte entre los equipos, en centavos para que sume exacto.
+                    const centavos = Math.round(montoBase * 100);
+                    const parte = Math.floor(centavos / prev.length);
+                    return prev.map((f, i) => ({
+                      ...f,
+                      precio: (i === prev.length - 1 ? centavos - parte * i : parte) / 100,
+                    }));
+                  })
                 }
                 className="shrink-0 rounded-md border border-sky-400 bg-white px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100"
               >
@@ -1169,6 +1186,11 @@ function ModalFacturaManual({
                         value={f.concepto}
                         onChange={(e) => actualizarFila(i, 'concepto', e.target.value)}
                       />
+                      {f.equipo_recepcion_id !== undefined && (
+                        <span className="block px-2.5 text-[11px] text-muted-foreground">
+                          Equipo de la orden: {nombreEquipo(f.equipo_recepcion_id)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-2 py-1">
                       <input
@@ -1176,6 +1198,7 @@ function ModalFacturaManual({
                         min={1}
                         className={`${inputCls} border-transparent text-right focus:border-primary`}
                         value={f.cantidad}
+                        readOnly={f.equipo_recepcion_id !== undefined}
                         onChange={(e) =>
                           actualizarFila(i, 'cantidad', Number(e.target.value))
                         }
@@ -1212,15 +1235,39 @@ function ModalFacturaManual({
               </tbody>
             </table>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              setFilas((prev) => [...prev, { concepto: '', cantidad: 1, precio: 0 }])
-            }
-            className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-muted-foreground hover:bg-slate-50"
-          >
-            <Plus className="h-3.5 w-3.5" /> Agregar ítem
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {equiposQuitados.map((eq) => (
+              <button
+                key={eq.id}
+                type="button"
+                onClick={() =>
+                  setFilas((prev) => [
+                    ...prev,
+                    {
+                      concepto: eq.equipo_descripcion,
+                      cantidad: 1,
+                      precio: 0,
+                      equipo_recepcion_id: eq.id,
+                    },
+                  ])
+                }
+                className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-muted-foreground hover:bg-slate-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> {eq.equipo_descripcion}
+              </button>
+            ))}
+            {!equiposIniciales?.length && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFilas((prev) => [...prev, { concepto: '', cantidad: 1, precio: 0 }])
+                }
+                className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-muted-foreground hover:bg-slate-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Agregar ítem
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3">

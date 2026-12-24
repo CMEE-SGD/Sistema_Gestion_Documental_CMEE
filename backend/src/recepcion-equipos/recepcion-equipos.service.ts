@@ -1,5 +1,6 @@
 import { repartirComprobante } from '../facturacion/repartir-comprobante';
 import { datosFaltantes } from '../common/helpers/datos-cliente';
+import { equiposPendientes, validarEquiposDeLaProforma } from './equipos-proforma';
 import {
   Injectable,
   BadRequestException,
@@ -533,6 +534,11 @@ export class RecepcionEquiposService {
       );
     }
     await this.validarProformaParaOrden(dto.proforma_id, dto.cliente_id);
+    await validarEquiposDeLaProforma(
+      this.prisma,
+      dto.proforma_id,
+      dto.equipos.filter((e) => e.equipo_principal_indice == null),
+    );
 
     const { equipos, proforma_id, orden_trabajo_fisica: _numeroIgnorado, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
@@ -670,6 +676,11 @@ export class RecepcionEquiposService {
       data: { estado: 'ACEPTADA' },
     });
     return { proforma_id: proforma.id, n_proforma: proforma.numero };
+  }
+
+  /** Equipos de una proforma que aún no se han recibido (RF-01). */
+  equiposPendientesDeProforma(proformaId: number) {
+    return equiposPendientes(this.prisma, proformaId);
   }
 
   /** Las fotos que se van a guardar deben existir y no ser de otro equipo. */
@@ -992,6 +1003,20 @@ export class RecepcionEquiposService {
       await this.validarProformaParaOrden(dto.proforma_id, dto.cliente_id ?? actual.cliente_id);
     }
 
+    // RF-01: los equipos que se agregan también deben estar en la proforma.
+    const proformaFinal = dto.proforma_id ?? actual.proforma_id;
+    if (proformaFinal != null) {
+      await validarEquiposDeLaProforma(
+        this.prisma,
+        proformaFinal,
+        (dto.equipos ?? []).filter((e) => !e.id && !e.equipo_principal_id) as {
+          equipo_descripcion: string;
+          proforma_item?: number;
+        }[],
+        dto.equipos_eliminar,
+      );
+    }
+
     const { equipos, equipos_eliminar, proforma_id, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
 
@@ -1079,6 +1104,14 @@ export class RecepcionEquiposService {
           },
         });
 
+        // Con otra proforma, las posiciones guardadas ya no significan lo mismo.
+        if (typeof proforma_id === 'number' && proforma_id !== actual.proforma_id) {
+          await tx.equipoRecepcion.updateMany({
+            where: { orden_trabajo_id: id },
+            data: { proforma_item: null },
+          });
+        }
+
         // 2) Detalle: los equipos con `id` se actualizan y los que no traen
         // `id` se crean (equipos nuevos dentro de una orden ya registrada).
         // La fase (`estado`) queda fuera del DTO — se mueve con el flujo de
@@ -1120,6 +1153,7 @@ export class RecepcionEquiposService {
                 data: {
                   ...dataEquipo,
                   orden_trabajo_id: id,
+                  proforma_item: equipo.proforma_item ?? null,
                   // "Mismo equipo en otro laboratorio" (ver validarEnlacesAlEditar).
                   ...(equipo.equipo_principal_id
                     ? { equipo_principal_id: equipo.equipo_principal_id }

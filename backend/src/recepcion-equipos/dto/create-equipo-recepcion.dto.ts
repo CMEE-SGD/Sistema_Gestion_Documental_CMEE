@@ -72,6 +72,12 @@ export class CreateEquipoRecepcionDto {
   @IsOptional()
   equipo_principal_indice?: number;
 
+  // Posición del ítem de la proforma que corresponde a este equipo (RF-01).
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  proforma_item?: number;
+
   // Ids de las fotos (ya subidas) del equipo. Ver recepcion-equipos/fotos.
   @IsOptional()
   @IsArray()

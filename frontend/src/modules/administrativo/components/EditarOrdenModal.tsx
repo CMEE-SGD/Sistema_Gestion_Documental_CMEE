@@ -23,6 +23,13 @@ import type { OrdenTrabajoDetalle } from './VistaDetalleOrden';
 import ClienteFormModal from './ClienteFormModal';
 
 import FotosEquipo, { useMinimoFotos, type FotoEquipo } from './FotosEquipo';
+import EquiposProformaPendientes from './EquiposProformaPendientes';
+import {
+  datosDeItem,
+  pedirPendientes,
+  type ItemPendiente,
+  type PendientesProforma,
+} from './equiposProforma';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 interface Props {
   orden: OrdenTrabajoDetalle | null;
@@ -66,6 +73,8 @@ interface EquipoEdit {
   fotos: FotoEquipo[];
   // Identifica la fila en pantalla (las nuevas aún no tienen `id`).
   uid: string;
+  /** Ítem de la proforma que corresponde a la fila. */
+  proforma_item?: number | null;
 }
 
 function toDateInput(iso: string | null | undefined): string {
@@ -113,6 +122,7 @@ function nuevoEquipoVacio(): EquipoEdit {
 type EquipoDetalleConSubArea = OrdenTrabajoDetalle['equipos'][number] & {
   sub_area_id?: number | null;
   equipo_principal_id?: number | null;
+  proforma_item?: number | null;
 };
 
 export default function EditarOrdenModal({ orden, onClose }: Props) {
@@ -254,6 +264,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       fecha_ingreso_laboratorio: toDateInput(eq.fecha_ingreso_laboratorio),
       fotos: eq.fotos ?? [],
       uid: String(eq.id),
+      proforma_item: eq.proforma_item ?? null,
     }));
     setEquipos(filas.length > 0 ? filas : [nuevoEquipoVacio()]);
     setEquiposEliminados([]);
@@ -266,6 +277,40 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       }
     }
   }, [orden, cargarSubAreas]);
+
+  // RF-01: a una orden solo se le agregan equipos cotizados en su proforma.
+  const [pendientes, setPendientes] = useState<(PendientesProforma & { id: string }) | null>(null);
+  useEffect(() => {
+    const id = header.proforma_id;
+    if (!id) return;
+    let vigente = true;
+    pedirPendientes(Number(id))
+      .then((datos) => vigente && setPendientes({ ...datos, id }))
+      .catch(() => vigente && setPendientes(null));
+    return () => {
+      vigente = false;
+    };
+  }, [header.proforma_id, orden]);
+  const cotizados =
+    pendientes?.tiene_detalle && pendientes.id === header.proforma_id ? pendientes : null;
+
+  const libresDeItem = (i: ItemPendiente) => {
+    const original = orden as { proforma_id?: number | null; equipos?: EquipoDetalleConSubArea[] };
+    // Lo que se quita de esta orden vuelve a estar libre.
+    const liberados =
+      String(original?.proforma_id) === header.proforma_id
+        ? (original.equipos ?? []).filter(
+            (e) =>
+              equiposEliminados.includes(e.id) &&
+              !e.equipo_principal_id &&
+              e.proforma_item === i.orden,
+          ).length
+        : 0;
+    const agregados = equipos.filter(
+      (e) => !e.id && !e.equipo_principal_id && e.proforma_item === i.orden,
+    ).length;
+    return i.pendiente + liberados - agregados;
+  };
 
   const mutation = useMutation({
     mutationFn: async (motivo: string) => {
@@ -287,6 +332,8 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           // Solo una fila NUEVA lleva el enlace a su equipo principal.
           equipo_principal_id:
             !eq.id && eq.equipo_principal_id ? eq.equipo_principal_id : undefined,
+          proforma_item:
+            !eq.id && !eq.equipo_principal_id ? (eq.proforma_item ?? undefined) : undefined,
           equipo_descripcion: eq.equipo_descripcion.trim(),
           marca: eq.marca.trim() || undefined,
           modelo: eq.modelo.trim() || undefined,
@@ -644,14 +691,16 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                 <h2 className="text-base font-semibold text-foreground">
                   Equipos a Calibrar (Detalle)
                 </h2>
-                <button
-                  type="button"
-                  onClick={addEquipo}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-                >
-                  <Plus className="h-4 w-4" />
-                  Agregar Equipo
-                </button>
+                {!cotizados && (
+                  <button
+                    type="button"
+                    onClick={addEquipo}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Agregar Equipo
+                  </button>
+                )}
               </div>
 
               <div className="overflow-x-auto">
@@ -869,16 +918,28 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                 </table>
               </div>
 
+              {cotizados && (
+                <EquiposProformaPendientes
+                  items={cotizados.items}
+                  libres={libresDeItem}
+                  onAgregar={(i) =>
+                    setEquipos((prev) => [...prev, { ...nuevoEquipoVacio(), ...datosDeItem(i) }])
+                  }
+                />
+              )}
+
               {equipos.length > 0 && (
                 <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={addEquipo}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary sm:hidden"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Agregar otro equipo
-                  </button>
+                  {!cotizados && (
+                    <button
+                      type="button"
+                      onClick={addEquipo}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary sm:hidden"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Agregar otro equipo
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -11,6 +11,7 @@ import { EstadoFactura, EstadoProforma, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { CreateProformaDto } from './dto/create-proforma.dto';
+import { validarEquiposDeLaOrden } from './equipos-orden';
 import { UpdateProformaDto } from './dto/update-proforma.dto';
 import { UpdateDistribucionDto } from './dto/update-distribucion.dto';
 import { CreateFacturaDto } from './dto/create-factura.dto';
@@ -48,6 +49,11 @@ const FACTURA_INCLUDE = {
       fecha_ingreso: true,
       proforma_id: true,
       n_proforma: true,
+      cliente: { select: { id: true, nombre: true } },
+      equipos: {
+        orderBy: { id: 'asc' as const },
+        select: { id: true, equipo_descripcion: true, marca: true, modelo: true, codigo_serie: true },
+      },
     },
   },
   detalle: {
@@ -855,6 +861,7 @@ export class FacturacionService {
         d.valor_total ?? (d.precio_unitario ?? 0) * (d.cantidad ?? 1),
       equipo_recepcion_id: d.equipo_recepcion_id,
     }));
+    if (ordenFacturable) validarEquiposDeLaOrden(ordenFacturable, detalle);
 
     const subtotal = dto.subtotal ?? detalle.reduce((s, d) => s + d.valor_total, 0);
     const iva = dto.iva ?? 0;

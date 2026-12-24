@@ -99,6 +99,12 @@ export class RecepcionEquiposController {
     return this.recepcionService.findOne(+id, req.user);
   }
 
+  @Get('proforma/:id/pendientes')
+  @RequireAccess('Recepcion Equipos', 1)
+  equiposPendientes(@Param('id', ParseIntPipe) id: number) {
+    return this.recepcionService.equiposPendientesDeProforma(id);
+  }
+
   @Patch(':id')
   @RequireAccess('Recepcion Equipos', 4)
   update(@Param('id') id: string, @Body() updateDto: UpdateOrdenTrabajoDto) {

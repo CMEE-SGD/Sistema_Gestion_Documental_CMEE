@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, Loader2, UserPlus, Split } from 'lucide-react';
 import api from '../../../core/api/axios';
 import DatosIngresoOrden, {
@@ -15,6 +15,8 @@ import ClienteFormModal, {
 } from './ClienteFormModal';
 
 import FotosEquipo, { useMinimoFotos, type FotoEquipo } from './FotosEquipo';
+import EquiposProformaPendientes from './EquiposProformaPendientes';
+import { datosDeItem, pedirPendientes, type PendientesProforma } from './equiposProforma';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 // ---------------------------------------------------------------------------
 // Types
@@ -53,6 +55,8 @@ interface EquipoForm {
   sub_area_id: string;
   fecha_ingreso_laboratorio: string;
   fotos: FotoEquipo[];
+  /** Ítem de la proforma del que salió la fila. */
+  proforma_item?: number;
 }
 
 interface HeaderForm {
@@ -124,6 +128,10 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
       firmas?: { rol: string }[];
     }[]
   >([]);
+
+  // RF-01: equipos cotizados en la proforma elegida.
+  const [cotizados, setCotizados] = useState<PendientesProforma | null>(null);
+  const proformaPedida = useRef('');
 
   // Sub-áreas por laboratorio — cargadas bajo demanda cuando se elige un
   // laboratorio en alguna fila; casi todos los laboratorios no tienen
@@ -203,11 +211,35 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
       .catch(() => setProformas([]));
   }, []);
 
+  // Al elegir la proforma, la orden se llena con sus equipos por recibir.
+  const cargarEquipos = async (proformaId: string) => {
+    proformaPedida.current = proformaId;
+    setCotizados(null);
+    // Las filas que venían de otra proforma ya no sirven.
+    setEquipos((prev) =>
+      prev.length === 0 || prev.some((e) => e.proforma_item) ? [equipoVacio()] : prev,
+    );
+    if (!proformaId) return;
+    try {
+      const datos = await pedirPendientes(Number(proformaId));
+      if (proformaPedida.current !== proformaId || !datos.tiene_detalle) return;
+      setCotizados(datos);
+      setEquipos(
+        datos.items.flatMap((i) =>
+          Array.from({ length: i.pendiente }, () => ({ ...equipoVacio(), ...datosDeItem(i) })),
+        ),
+      );
+    } catch {
+      void alert({ message: 'No se pudieron cargar los equipos de la proforma.' });
+    }
+  };
+
   // ------------------------------------------------------------------
   // Alta rápida de cliente — refresca el catálogo y selecciona el nuevo
   // ------------------------------------------------------------------
   const handleClienteCreado = async (cliente: ClienteInstitucionalCreado) => {
     await fetchClientes();
+    void cargarEquipos('');
     setHeader((prev) => ({ ...prev, cliente_id: String(cliente.id), proforma_id: '', n_proforma: '' }));
     if (errors.cliente_id) {
       setErrors((prev) => {
@@ -229,6 +261,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     // Al cambiar de cliente, la proforma elegida (de otro cliente) se limpia.
     if (e.target.name === 'cliente_id' && e.target.value !== header.cliente_id) {
       setHeader({ ...header, cliente_id: e.target.value, proforma_id: '', n_proforma: '' });
+      void cargarEquipos('');
       return;
     }
     setHeader({ ...header, [e.target.name]: e.target.value });
@@ -338,6 +371,8 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     // RF-01 / RF-12: la orden nace de una proforma firmada del cliente.
     if (!header.proforma_id)
       errs.proforma_id = 'Seleccione la proforma firmada del cliente';
+    else if (equipos.length === 0)
+      errs.proforma_id = 'No quedan equipos por recibir de esta proforma';
 
     equipos.forEach((eq, i) => {
       if (!eq.equipo_descripcion.trim())
@@ -390,6 +425,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
         observaciones: header.observaciones.trim() || undefined,
         ...datosIngresoPayload(ingreso),
         equipos: equipos.map((eq) => ({
+          proforma_item: eq.principalUid ? undefined : eq.proforma_item,
           // Fila enlazada: posición de su equipo principal dentro de esta lista.
           equipo_principal_indice: eq.principalUid
             ? equipos.findIndex((p) => p.uid === eq.principalUid)
@@ -476,6 +512,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                   proforma_id: id,
                   n_proforma: pf ? pf.numero : '',
                 }));
+                void cargarEquipos(id);
                 if (errors.proforma_id) {
                   setErrors((prev) => {
                     const next = { ...prev };
@@ -593,14 +630,16 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           <h2 className="text-base font-semibold text-foreground">
             Equipos a Calibrar (Detalle)
           </h2>
-          <button
-            type="button"
-            onClick={addEquipo}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-          >
-            <Plus className="h-4 w-4" />
-            Agregar Equipo
-          </button>
+          {!cotizados && (
+            <button
+              type="button"
+              onClick={addEquipo}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" />
+              Agregar Equipo
+            </button>
+          )}
         </div>
 
         {/* PATCH: overflow-x-auto para evitar ruptura en pantallas estrechas */}
@@ -822,17 +861,32 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           </table>
         </div>
 
+        {cotizados && (
+          <EquiposProformaPendientes
+            items={cotizados.items}
+            libres={(i) =>
+              i.pendiente -
+              equipos.filter((e) => !e.principalUid && e.proforma_item === i.orden).length
+            }
+            onAgregar={(i) =>
+              setEquipos((prev) => [...prev, { ...equipoVacio(), ...datosDeItem(i) }])
+            }
+          />
+        )}
+
         {/* PATCH: botón alternativo para agregar al final del detalle */}
         {equipos.length > 0 && (
           <div className="mt-4">
-            <button
-              type="button"
-              onClick={addEquipo}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary sm:hidden"
-            >
-              <Plus className="h-4 w-4" />
-              Agregar otro equipo
-            </button>
+            {!cotizados && (
+              <button
+                type="button"
+                onClick={addEquipo}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary sm:hidden"
+              >
+                <Plus className="h-4 w-4" />
+                Agregar otro equipo
+              </button>
+            )}
           </div>
         )}
       </div>

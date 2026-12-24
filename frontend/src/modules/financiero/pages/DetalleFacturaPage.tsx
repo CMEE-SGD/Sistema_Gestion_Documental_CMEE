@@ -116,7 +116,17 @@ interface SolicitudCompensacionDetalle {
   resuelto_por: PersonaResumen | null;
 }
 
+/** Orden de trabajo de la que salió la factura, con su proforma y equipos. */
+interface OrdenOrigen {
+  id: number;
+  orden_trabajo_fisica: string;
+  n_proforma: string | null;
+  cliente: { id: number; nombre: string };
+  equipos: (EquipoRef & { marca: string | null; modelo: string | null })[];
+}
+
 interface FacturaDetalle extends FacturaResumen {
+  orden_trabajo?: OrdenOrigen | null;
   detalle: DetalleItem[];
   pagos: PagoDetalle[];
   notas_entrega: NotaEntregaDetalle[];
@@ -438,8 +448,45 @@ export default function DetalleFacturaPage() {
                 label="Cliente interno"
                 valor={factura.cliente?.nombre || '—'}
               />
+              {factura.orden_trabajo && (
+                <>
+                  <FieldDoc
+                    label="Orden de trabajo"
+                    valor={factura.orden_trabajo.orden_trabajo_fisica}
+                  />
+                  <FieldDoc label="Proforma" valor={factura.orden_trabajo.n_proforma || '—'} />
+                  {factura.orden_trabajo.cliente.id !== factura.cliente?.id && (
+                    <FieldDoc
+                      label="Cliente de la orden"
+                      valor={factura.orden_trabajo.cliente.nombre}
+                    />
+                  )}
+                </>
+              )}
             </div>
           </div>
+
+          {factura.orden_trabajo && (
+            <div className="pt-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Equipos de la orden
+              </p>
+              <ul className="mt-1 list-disc pl-5 text-sm text-slate-800">
+                {factura.orden_trabajo.equipos.map((e) => (
+                  <li key={e.id}>
+                    {[
+                      e.equipo_descripcion,
+                      e.marca,
+                      e.modelo,
+                      e.codigo_serie && `Serie ${e.codigo_serie}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Detalle de ítems */}
           <div className="py-4">
