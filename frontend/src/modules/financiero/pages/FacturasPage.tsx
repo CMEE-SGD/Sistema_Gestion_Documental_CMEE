@@ -861,6 +861,11 @@ function ModalImportarXml({
               </option>
             ))}
           </select>
+          {plazo > 30 && (
+            <p className="mt-1 text-xs text-amber-700">
+              Requiere la aprobación del Director (Créditos).
+            </p>
+          )}
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <button
@@ -1118,6 +1123,11 @@ function ModalFacturaManual({
                 </option>
               ))}
             </select>
+            {plazo > 30 && (
+              <p className="mt-1 text-xs text-amber-700">
+                Requiere la aprobación del Director (Créditos).
+              </p>
+            )}
           </div>
         </div>
 

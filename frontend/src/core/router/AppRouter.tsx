@@ -110,6 +110,7 @@ import ReportesPage from '../../modules/administrativo/pages/ReportesPage';
 // --- IMPORTACIONES MÓDULO FINANCIERO (independiente) ---
 import { FinancieroLayout } from '../../modules/financiero/FinancieroLayout';
 import ProformasPage from '../../modules/financiero/pages/ProformasPage';
+import CreditosPage from '../../modules/financiero/pages/CreditosPage';
 import FacturasPage from '../../modules/financiero/pages/FacturasPage';
 import DetalleFacturaPage from '../../modules/financiero/pages/DetalleFacturaPage';
 import CarteraPage from '../../modules/financiero/pages/CarteraPage';
@@ -280,6 +281,7 @@ const AppContenido = () => {
           <Route index element={<Navigate to="facturas" replace />} />
           <Route path="proformas" element={<ProformasPage />} />
           <Route path="facturas" element={<FacturasPage />} />
+          <Route path="creditos" element={<CreditosPage />} />
           <Route path="facturas/:id" element={<DetalleFacturaPage />} />
           <Route path="ordenes" element={<OrdenesTrabajoPage />} />
           <Route path="cartera" element={<CarteraPage />} />

@@ -964,6 +964,7 @@ model OrdenTrabajo {
 
   firmas        OrdenTrabajoFirma[]
   enlaces_firma EnlaceFirmaOrden[]
+  solicitudes_credito SolicitudCredito[]
   @@index([cliente_id])
   @@index([recibe_responsable_id])
   @@map("ordenes_trabajo")
@@ -2628,4 +2629,37 @@ model EnlaceFirmaOrden {
 
   @@index([orden_id])
   @@map("enlaces_firma_orden")
+}
+
+enum EstadoSolicitudCredito {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+}
+
+// Crédito a más de 30 días para facturar una orden; lo aprueba el Director.
+model SolicitudCredito {
+  id         Int                    @id @default(autoincrement())
+  orden_id   Int
+  orden      OrdenTrabajo           @relation(fields: [orden_id], references: [id], onDelete: Cascade)
+  plazo_dias Int
+  estado     EstadoSolicitudCredito @default(PENDIENTE)
+
+  solicitud_ruta      String  @db.VarChar(500)
+  solicitud_nombre    String  @db.VarChar(255)
+  orden_compra_ruta   String  @db.VarChar(500)
+  orden_compra_nombre String  @db.VarChar(255)
+  orden_compra_numero String? @db.VarChar(100)
+
+  solicitado_por_id     Int?
+  solicitado_por_nombre String?   @db.VarChar(200)
+  resuelto_por_id       Int?
+  resuelto_por_nombre   String?   @db.VarChar(200)
+  resuelto_en           DateTime? @db.Timestamptz
+  observacion           String?   @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([orden_id])
+  @@map("solicitudes_credito")
 }

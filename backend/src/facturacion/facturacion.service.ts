@@ -24,6 +24,7 @@ import { ResolverAutorizacionCompensacionDto } from './dto/resolver-autorizacion
 import { CreateNotaEntregaDto } from './dto/create-nota-entrega.dto';
 import { repartirComprobante } from './repartir-comprobante';
 import { topeDeOrden, validarTope } from './tope-orden';
+import { validarPlazoCredito } from './plazo-credito';
 import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
@@ -853,6 +854,7 @@ export class FacturacionService {
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
     if (ordenId) await validarTope(this.prisma, ordenId, total);
+    await validarPlazoCredito(this.prisma, ordenId, plazo);
 
     return this.crearConNumeroUnico(
       async () => dto.numero ?? (await this.generarNumeroSecuencia('factura')),
@@ -947,6 +949,7 @@ export class FacturacionService {
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
     if (ordenId) await validarTope(this.prisma, ordenId, datos.total);
+    await validarPlazoCredito(this.prisma, ordenId, dto.plazo_dias ?? datos.plazo_sugerido ?? 30);
 
     const guardado = this.guardarArchivo(file, 'facturas', datos.numero);
 
@@ -1051,6 +1054,10 @@ export class FacturacionService {
       data.porcentaje_retencion_renta = dto.porcentaje_retencion_renta;
     }
     if (dto.plazo_dias !== undefined) {
+      // Las facturas anteriores con plazo mayor se pueden seguir editando.
+      if (dto.plazo_dias !== previa.plazo_dias) {
+        await validarPlazoCredito(this.prisma, previa.orden_trabajo_id, dto.plazo_dias);
+      }
       const actual = await this.prisma.factura.findUnique({
         where: { id },
         select: { fecha_emision: true },
