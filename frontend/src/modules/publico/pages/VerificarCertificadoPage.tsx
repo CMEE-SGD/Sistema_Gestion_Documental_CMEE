@@ -29,6 +29,7 @@ interface VerificacionCertificado {
   numero_certificado: string;
   nombre_documento: string;
   equipo: string;
+  entregado: boolean;
   firmas: FirmaVerificada[];
 }
 
@@ -139,10 +140,21 @@ export default function VerificarCertificadoPage() {
                 <p className="text-sm text-slate-500">{datos.equipo}</p>
               </div>
 
+              {!datos.entregado && (
+                <div
+                  role="alert"
+                  className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm text-amber-800"
+                >
+                  <strong>El certificado original aún no se ha entregado.</strong> Una copia con la
+                  marca PROVISIONAL no es válida como certificado.
+                </div>
+              )}
+
               <div className="flex flex-col">
                 {datos.firmas.length > 0 ? (
-                  datos.firmas.map((firma) => (
-                    <FilaFirma key={firma.etapa} firma={firma} />
+                  datos.firmas.map((firma, i) => (
+                    // Una etapa puede tener varias firmas: la etapa no sirve de clave.
+                    <FilaFirma key={i} firma={firma} />
                   ))
                 ) : (
                   <p className="py-4 text-center text-sm text-slate-400">

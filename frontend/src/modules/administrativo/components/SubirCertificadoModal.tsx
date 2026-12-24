@@ -8,6 +8,7 @@ import { descifrarPdf } from '../../../shared/utils/firma-pdf/descifrarPdf';
 import { pdfEstaCifrado } from '../../../shared/utils/firma-pdf/pdfEstaCifrado';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { fechaHoy } from '../../../shared/utils/fechaHoy';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
@@ -114,9 +115,7 @@ export default function SubirCertificadoModal({
   // Fase A del flujograma: el laboratorio que sube el certificado conoce y
   // registra aquí cuándo se calibró y cuándo vence la próxima calibración
   // (base de las alertas de la Fase D).
-  const [fechaCalibracion, setFechaCalibracion] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [fechaCalibracion, setFechaCalibracion] = useState(fechaHoy);
   const [fechaProxima, setFechaProxima] = useState('');
 
   const { data: servicios } = useQuery({

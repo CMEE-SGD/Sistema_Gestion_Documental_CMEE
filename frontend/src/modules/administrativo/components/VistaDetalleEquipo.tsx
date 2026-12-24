@@ -5,9 +5,9 @@
 // Mismo estilo visual que el detalle de órdenes (VistaDetalleOrden).
 
 import { useState } from 'react';
-import { X, Printer, FlaskConical, Eye, CalendarClock, FileX } from 'lucide-react';
+import { X, Printer, FlaskConical, Eye, CalendarClock, FileX, FileDown } from 'lucide-react';
 import api from '../../../core/api/axios';
-import { abrirCertificado } from '../../../shared/utils/abrirCertificado';
+import { abrirCertificado, descargarProvisional } from '../../../shared/utils/abrirCertificado';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import {
 } from './VistaDetalleOrden';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { ofreceProvisional } from './copiaProvisional';
 interface Props {
   orden: OrdenTrabajoDetalle;
   equipoId: number;
@@ -120,6 +121,16 @@ export default function VistaDetalleEquipo({
       });
     } finally {
       setGuardandoFechas(false);
+    }
+  };
+
+  const handleProvisional = async (certificadoId: number) => {
+    try {
+      await descargarProvisional(certificadoId);
+    } catch (err) {
+      await alert({
+        message: err instanceof Error ? err.message : 'No se pudo generar la copia provisional.',
+      });
     }
   };
 
@@ -377,6 +388,17 @@ export default function VistaDetalleEquipo({
                           <Eye className="h-4 w-4" />
                           Ver Documento
                         </button>
+                        {equipo.estado === 'LISTO_PARA_ENTREGA' && ofreceProvisional(orden) && (
+                          <button
+                            type="button"
+                            onClick={() => handleProvisional(c.id)}
+                            title="Copia con marca de agua para que el cliente la revise"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent"
+                          >
+                            <FileDown className="h-4 w-4" />
+                            Provisional
+                          </button>
+                        )}
                         {esAdministrador &&
                           equipo.estado === 'EN_CALIBRACION' && (
                             <button

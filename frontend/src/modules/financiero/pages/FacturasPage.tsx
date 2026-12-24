@@ -5,6 +5,7 @@
 // - Cobros: pagos (efectivo/transferencia/cheque) y compensación (entrega de
 //   equipos). Nota de entrega vinculada a la factura.
 
+import { fechaHoy } from '../../../shared/utils/fechaHoy';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -945,7 +946,7 @@ function ModalFacturaManual({
       : null;
   const [numero, setNumero] = useState('');
   const [clienteId, setClienteId] = useState<number | ''>(clienteInicial ?? '');
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(fechaHoy);
   const [plazo, setPlazo] = useState(30);
   const [iva, setIva] = useState('');
   const [retPct, setRetPct] = useState('0');

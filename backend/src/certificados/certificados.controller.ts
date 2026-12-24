@@ -63,6 +63,7 @@ export class CertificadosController {
     @Req() req: any,
   ) {
     await this.certificadosService.download(id, tipo || 'certificado', req.user);
+    await this.certificadosService.exigirOriginalLiberado(id, req.user);
     return this.certificadosService.estadoDescarga(id, req.user);
   }
 
@@ -89,6 +90,7 @@ export class CertificadosController {
         'El archivo del certificado ya no está disponible en el servidor',
       );
     }
+    await this.certificadosService.exigirOriginalLiberado(id, req.user);
     // Cada persona lo recibe una sola vez (salvo el Jefe de Calidad).
     await this.certificadosService.registrarEntrega(id, req.user);
     const token = this.jwtService.sign(
@@ -168,11 +170,20 @@ export class CertificadosController {
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: Express.Multer.File,
     @Req() req: any,
+    @Body('seguir') seguir?: string,
   ) {
     if (!file) {
       throw new BadRequestException('El PDF firmado es obligatorio.');
     }
-    return this.certificadosService.firmar(id, file, req.user);
+    return this.certificadosService.firmar(id, file, req.user, seguir === 'true');
+  }
+
+  // Cierra la etapa cuando ya se firmó con "agregar otra" y no hacen falta más.
+  @Post(':id/terminar-firmas')
+  @UseGuards(JwtAuthGuard, AccessGuard)
+  @RequireAccess('Recepcion Equipos', 4)
+  terminarFirmas(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.certificadosService.terminarFirmas(id, req.user);
   }
 
   @Get()
@@ -189,6 +200,25 @@ export class CertificadosController {
   @Get('verificar/:codigo')
   verificar(@Param('codigo') codigo: string) {
     return this.certificadosService.verificar(codigo);
+  }
+
+  // Copia marcada "PROVISIONAL" para revisión del cliente (RF-11).
+  @Get(':id/provisional')
+  @UseGuards(JwtAuthGuard, AccessGuard)
+  @RequireAccess('Recepcion Equipos', 2)
+  async provisional(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: any,
+    @Res() res: any,
+  ) {
+    const { contenido, nombre } = await this.certificadosService.provisional(id, req.user);
+    const nombreAscii = nombre.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${nombreAscii}"; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+    );
+    res.end(Buffer.from(contenido));
   }
 
   @Get('download/:id')

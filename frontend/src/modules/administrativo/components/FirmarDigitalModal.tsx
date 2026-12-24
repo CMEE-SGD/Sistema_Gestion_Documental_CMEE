@@ -9,6 +9,7 @@ import {
   pdfTieneFirmaDigital,
 } from '../../../shared/utils/firma-pdf/pdfEstaCifrado';
 import ErrorBoundary from '../../../shared/components/molecules/ErrorBoundary';
+import { useToast } from '../../../shared/components/molecules/Toast';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
 
 // Carga diferida: pdfjs-dist (~350KB + worker) solo se descarga cuando
@@ -65,6 +66,9 @@ export default function FirmarDigitalModal({
   // que apunta a /verificar/:codigo. Es un extra visual: si esta petición
   // falla, se firma igual, solo que sin QR (ver el catch silencioso abajo).
   const [codigoVerificacion, setCodigoVerificacion] = useState<string | null>(null);
+  // Firmas ya puestas en la etapa actual, sin enviar a la siguiente.
+  const [firmasPuestas, setFirmasPuestas] = useState(0);
+  const { toast } = useToast();
   const [p12File, setP12File] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [verPassword, setVerPassword] = useState(false);
@@ -130,7 +134,8 @@ export default function FirmarDigitalModal({
       try {
         const res = await fetch(
           `${API_BASE}/certificados/download/${certificadoId}?tipo=${tipoDocumento}`,
-          { headers: { Authorization: `Bearer ${token}` } },
+          // Siempre la versión actual: tras una firma el documento cambia.
+          { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' },
         );
         if (!res.ok) throw new Error('No se pudo descargar el documento a firmar.');
         const bytes = new Uint8Array(await res.arrayBuffer());
@@ -165,7 +170,7 @@ export default function FirmarDigitalModal({
   // que el código de verificación nunca llegaba a guardarse (bug real: el
   // sello salía siempre sin QR). No bloquea la firma si falla.
   useEffect(() => {
-    if (accion !== 'FIRMAR' || codigoVerificacion || !certificadoId) return;
+    if (!isOpen || codigoVerificacion || !certificadoId) return;
     let cancelado = false;
     (async () => {
       const token = localStorage.getItem('token');
@@ -175,7 +180,10 @@ export default function FirmarDigitalModal({
         });
         if (res.ok) {
           const data = await res.json();
-          if (!cancelado) setCodigoVerificacion(data.codigo_verificacion ?? null);
+          if (!cancelado) {
+            setCodigoVerificacion(data.codigo_verificacion ?? null);
+            setFirmasPuestas(data.firmas_en_etapa ?? 0);
+          }
         }
       } catch {
         // silencioso a propósito — ver comentario arriba
@@ -184,7 +192,7 @@ export default function FirmarDigitalModal({
     return () => {
       cancelado = true;
     };
-  }, [accion, certificadoId, codigoVerificacion]);
+  }, [isOpen, certificadoId, codigoVerificacion]);
 
   const resetYcerrar = () => {
     setAccion(null);
@@ -193,6 +201,7 @@ export default function FirmarDigitalModal({
     setAvisoCifrado(false);
     setPosicionFirma(null);
     setCodigoVerificacion(null);
+    setFirmasPuestas(0);
     setP12File(null);
     setPassword('');
     setTamanoSello(null);
@@ -226,7 +235,7 @@ export default function FirmarDigitalModal({
     }
   };
 
-  const handleFirmar = async () => {
+  const handleFirmar = async (seguir: boolean) => {
     if (!certificadoId || !pdfDescargado || !p12File || !posicionFirma) return;
     const token = localStorage.getItem('token');
 
@@ -252,6 +261,7 @@ export default function FirmarDigitalModal({
       new Blob([pdfFirmado], { type: 'application/pdf' }),
       `${tipoDocumento}_firmado.pdf`,
     );
+    formData.append('seguir', String(seguir));
     const resSubida = await fetch(
       `${API_BASE}/certificados/${certificadoId}/firmar`,
       {
@@ -264,10 +274,31 @@ export default function FirmarDigitalModal({
       const err = await resSubida.json().catch(() => null);
       throw new Error(err?.message || `Error HTTP ${resSubida.status}`);
     }
+    return (await resSubida.json()) as { completa: boolean; firmas_en_etapa: number };
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const terminarSinMasFirmas = async () => {
+    setError(null);
+    setPaso('subiendo');
+    try {
+      const res = await fetch(`${API_BASE}/certificados/${certificadoId}/terminar-firmas`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.message || `Error HTTP ${res.status}`);
+      }
+      queryClient.invalidateQueries({ queryKey: ['bandeja-trabajo'] });
+      onSuccess();
+      resetYcerrar();
+    } catch (err) {
+      setPaso('idle');
+      setError(err instanceof Error ? err.message : 'Ocurrió un error inesperado.');
+    }
+  };
+
+  const ejecutar = async (seguir: boolean) => {
     setError(null);
 
     try {
@@ -275,7 +306,18 @@ export default function FirmarDigitalModal({
         setPaso('subiendo');
         await handleRechazar();
       } else if (accion === 'FIRMAR') {
-        await handleFirmar();
+        const firmado = await handleFirmar(seguir);
+        // "Firmar y agregar otra": se queda abierto con el documento ya
+        // firmado, para poner la siguiente sin volver a cargar el .p12.
+        if (firmado && !firmado.completa) {
+          setFirmasPuestas(firmado.firmas_en_etapa);
+          setPdfDescargado(null);
+          setPosicionFirma(null);
+          setPaso('idle');
+          queryClient.invalidateQueries({ queryKey: ['bandeja-trabajo'] });
+          toast({ message: 'Firma registrada. Coloque la siguiente.' });
+          return;
+        }
       } else {
         return;
       }
@@ -292,6 +334,11 @@ export default function FirmarDigitalModal({
             : 'Ocurrió un error inesperado.',
       );
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void ejecutar(false);
   };
 
   if (!isOpen || !recepcionId) return null;
@@ -328,6 +375,29 @@ export default function FirmarDigitalModal({
               archivo y la contraseña no se envían al servidor — la firma se
               calcula en este navegador.
             </p>
+
+            {firmasPuestas > 0 && accion !== 'RECHAZAR' && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground"
+              >
+                <span>
+                  En esta etapa ya hay{' '}
+                  <strong>
+                    {firmasPuestas === 1 ? '1 firma' : `${firmasPuestas} firmas`}
+                  </strong>
+                  . Puede poner otra o terminar.
+                </span>
+                <button
+                  type="button"
+                  onClick={terminarSinMasFirmas}
+                  disabled={enviando}
+                  className="rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
+                >
+                  Terminar sin más firmas
+                </button>
+              </div>
+            )}
 
             <div>
               <label className="mb-2 block text-sm font-medium text-foreground">
@@ -506,7 +576,7 @@ export default function FirmarDigitalModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-3 rounded-b-xl bg-muted/30 p-4 border-t border-border shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-3 rounded-b-xl bg-muted/30 p-4 border-t border-border shrink-0">
             <button
               type="button"
               onClick={resetYcerrar}
@@ -515,6 +585,16 @@ export default function FirmarDigitalModal({
             >
               Cancelar
             </button>
+            {accion === 'FIRMAR' && (
+              <button
+                type="button"
+                onClick={() => void ejecutar(true)}
+                disabled={enviando || !puedeFirmar}
+                className="inline-flex items-center justify-center rounded-md border border-emerald-600 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:pointer-events-none disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/20"
+              >
+                Firmar y agregar otra
+              </button>
+            )}
             <button
               type="submit"
               disabled={enviando || !(puedeFirmar || puedeRechazar)}
@@ -535,7 +615,7 @@ export default function FirmarDigitalModal({
               ) : accion === 'FIRMAR' ? (
                 <>
                   <FileSignature className="h-4 w-4" />
-                  Firmar
+                  Firmar y terminar
                 </>
               ) : accion === 'RECHAZAR' ? (
                 <>

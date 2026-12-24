@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Clock,
   Eye,
+  FileDown,
   FileSignature,
   FileX,
   FlaskConical,
@@ -32,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '../../../shared/utils/utils';
-import { abrirCertificado } from '../../../shared/utils/abrirCertificado';
+import { abrirCertificado, descargarProvisional } from '../../../shared/utils/abrirCertificado';
 import api from '../../../core/api/axios';
 import { getUsuarioActual } from '../../../shared/hooks/useAuth';
 import { esUsuarioAdministrador, tienePermiso } from '../../../shared/utils/auth';
@@ -43,6 +44,7 @@ import SubirCertificadoModal from '../components/SubirCertificadoModal';
 import ValidacionCertificadoModal from '../components/ValidacionCertificadoModal';
 import EntregaComprobanteModal from '../components/EntregaComprobanteModal';
 import FirmarDigitalModal from '../components/FirmarDigitalModal';
+import { ofreceProvisional } from '../components/copiaProvisional';
 import CambiarFaseModal from '../components/CambiarFaseModal';
 import FormOrdenTrabajo from '../components/FormOrdenTrabajo';
 import AsignarLaboratorioModal, { type EquipoPorAsignar } from '../components/AsignarLaboratorioModal';
@@ -882,6 +884,16 @@ export default function BandejaTrabajoPage() {
     }
   };
 
+  const handleProvisional = async (certificadoId: number) => {
+    try {
+      await descargarProvisional(certificadoId);
+    } catch (err) {
+      await alert({
+        message: err instanceof Error ? err.message : 'No se pudo generar la copia provisional.',
+      });
+    }
+  };
+
   // KPI counts. La lista solo trae los equipos en curso; el total y los
   // entregados (archivados) vienen del resumen del servidor, así los números
   // son los mismos de siempre. Mientras el resumen carga, el total muestra los
@@ -1545,6 +1557,19 @@ export default function BandejaTrabajoPage() {
                             >
                               <Eye className="h-4 w-4" />
                               Ver Documento
+                            </Button>
+                          )}
+
+                          {/* Copia con marca de agua para que el cliente la revise antes de la entrega */}
+                          {req.estado === 'LISTO_PARA_ENTREGA' && ofreceProvisional(req.orden) && !!req.certificados?.length && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleProvisional(req.certificados![0].id)}
+                              title="Copia con marca de agua para que el cliente la revise"
+                            >
+                              <FileDown className="h-4 w-4" />
+                              Provisional
                             </Button>
                           )}
 

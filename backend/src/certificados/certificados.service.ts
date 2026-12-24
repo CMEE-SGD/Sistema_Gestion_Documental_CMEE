@@ -16,6 +16,9 @@ import { verificarFirmaPdf } from '../common/helpers/pdf-signature';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { notificarResponsablesEquipo } from '../common/helpers/notificar-responsables-equipo';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
+import { contarFirmasArchivo, contarFirmasPdf, firmasEnEtapa } from './firmas-por-etapa';
+import { marcarProvisional } from './marca-provisional';
+import { originalLiberado } from './liberacion';
 
 function conNumeroFormateado<
   T extends { numero_certificado: number; fecha_subida: Date },
@@ -230,19 +233,7 @@ export class CertificadosService {
     return resultado;
   }
 
-  /**
-   * Firma digitalmente un certificado con un PDF ya firmado en el
-   * navegador del firmante (con su .p12 personal) — la clave privada y la
-   * contraseña del .p12 nunca llegan al servidor. Reemplaza el "Aprobar"
-   * genérico para los tres pasos que realmente firman: técnico que calibró,
-   * jefe de laboratorio y director. La firma se verifica criptográficamente
-   * aquí; no se confía en que el cliente diga "ya firmé".
-   */
-  async firmar(
-    certificadoId: number,
-    file: Express.Multer.File,
-    user: HydratedUser,
-  ) {
+  private async certificadoParaFirmar(certificadoId: number) {
     const certificado = await this.prisma.certificado.findUnique({
       where: { id: certificadoId },
       include: {
@@ -263,9 +254,14 @@ export class CertificadosService {
         `Certificado con ID ${certificadoId} no encontrado`,
       );
     }
+    return certificado;
+  }
 
-    const equipo = certificado.equipo_recepcion;
-
+  /** Etapa en la que está el equipo, si a esta persona le toca firmarla. */
+  private pasoDeFirma(
+    equipo: { estado: EstadoRecepcion; tecnico_id: number | null },
+    user: HydratedUser,
+  ) {
     const personaId = user.persona_id;
     const puesto = user.puesto ?? '';
 
@@ -336,12 +332,64 @@ export class CertificadosService {
         );
     }
 
+    return { etapa, estadoNuevo, firmanteId: user.isGod ? 1 : (personaId as number) };
+  }
+
+  private async avisarAvance(
+    equipo: {
+      id: number;
+      equipo_descripcion: string;
+      laboratorio_id: number | null;
+      tecnico_id: number | null;
+    },
+    estadoNuevo: EstadoRecepcion,
+  ) {
+    await notificarResponsablesEquipo(
+      this.prisma,
+      this.notificacionesService,
+      {
+        id: equipo.id,
+        equipo_descripcion: equipo.equipo_descripcion,
+        laboratorio_id: equipo.laboratorio_id,
+        tecnico_id: equipo.tecnico_id,
+      },
+      estadoNuevo,
+    );
+  }
+
+  /**
+   * Firma digitalmente un certificado con un PDF ya firmado en el
+   * navegador del firmante (con su .p12 personal) — la clave privada y la
+   * contraseña del .p12 nunca llegan al servidor. Reemplaza el "Aprobar"
+   * genérico para los tres pasos que realmente firman: técnico que calibró,
+   * jefe de laboratorio y director. La firma se verifica criptográficamente
+   * aquí; no se confía en que el cliente diga "ya firmé".
+   */
+  async firmar(
+    certificadoId: number,
+    file: Express.Multer.File,
+    user: HydratedUser,
+    seguirFirmando = false,
+  ) {
+    const certificado = await this.certificadoParaFirmar(certificadoId);
+    const equipo = certificado.equipo_recepcion;
+    const { etapa, estadoNuevo, firmanteId } = this.pasoDeFirma(equipo, user);
+
     const pdfBuffer = await fs.promises.readFile(file.path);
     const resultado = verificarFirmaPdf(pdfBuffer);
 
     if (!resultado.valido || !resultado.certificado) {
       throw new BadRequestException(
         resultado.error || 'La firma digital del PDF no es válida',
+      );
+    }
+
+    // El PDF nuevo debe ser el actual más una firma: si alguien firma una
+    // copia vieja, se perderían las firmas ya puestas.
+    const firmasPrevias = await contarFirmasArchivo(certificado.ruta_archivo_certificado);
+    if (firmasPrevias > 0 && contarFirmasPdf(pdfBuffer) <= firmasPrevias) {
+      throw new BadRequestException(
+        'El PDF no conserva las firmas anteriores. Descargue el documento actual, fírmelo y vuelva a subirlo.',
       );
     }
 
@@ -358,7 +406,6 @@ export class CertificadosService {
       file.path,
       certificado.nombre_original_certificado,
     );
-    const firmanteId = user.isGod ? 1 : (personaId as number);
 
     const resultadoFirma = await this.prisma.$transaction(async (tx) => {
       // Un solo documento acumula las 3 firmas (técnico, jefe, director) —
@@ -391,43 +438,74 @@ export class CertificadosService {
         },
       });
 
-      await tx.equipoRecepcion.update({
-        where: { id: equipo.id },
-        data: { estado: estadoNuevo },
-      });
+      // Con "firmar y agregar otra" el equipo se queda en su etapa.
+      const estadoResultante = seguirFirmando ? equipo.estado : estadoNuevo;
+
+      if (!seguirFirmando) {
+        await tx.equipoRecepcion.update({
+          where: { id: equipo.id },
+          data: { estado: estadoNuevo },
+        });
+      }
 
       await tx.historialEstado.create({
         data: {
           equipo_recepcion_id: equipo.id,
           estado_anterior: equipo.estado,
-          estado_nuevo: estadoNuevo,
+          estado_nuevo: estadoResultante,
           accion: 'APROBAR',
           observaciones: `Firmado digitalmente por ${resultado.certificado!.titular}`,
           realizado_por_id: firmanteId,
         },
       });
 
-      return { firma, estado_nuevo: estadoNuevo };
+      return {
+        firma,
+        estado_nuevo: estadoResultante,
+        completa: !seguirFirmando,
+        firmas_en_etapa: await firmasEnEtapa(tx, equipo.id, estadoResultante),
+      };
     });
 
     // Se notifica después de que la transacción de la firma ya quedó
     // confirmada en BD — un fallo al notificar nunca debe revertir ni
     // bloquear la firma que ya se registró (ver notificarResponsablesEquipo,
     // que además nunca lanza).
-    await notificarResponsablesEquipo(
-      this.prisma,
-      this.notificacionesService,
-      {
-        id: equipo.id,
-        equipo_descripcion: equipo.equipo_descripcion,
-        laboratorio_id: equipo.laboratorio_id,
-        tecnico_id: equipo.tecnico_id,
-      },
-      estadoNuevo,
-    );
+    if (resultadoFirma.completa) await this.avisarAvance(equipo, estadoNuevo);
     this.notificacionesService.notificarRecepcionActualizada();
 
     return resultadoFirma;
+  }
+
+  /** Pasa a la siguiente etapa sin firmar más, si en esta ya se firmó. */
+  async terminarFirmas(certificadoId: number, user: HydratedUser) {
+    const { equipo_recepcion: equipo } = await this.certificadoParaFirmar(certificadoId);
+    const { estadoNuevo, firmanteId } = this.pasoDeFirma(equipo, user);
+
+    await this.prisma.$transaction(async (tx) => {
+      if ((await firmasEnEtapa(tx, equipo.id, equipo.estado)) === 0) {
+        throw new BadRequestException('Todavía no se ha firmado en esta etapa');
+      }
+      await tx.equipoRecepcion.update({
+        where: { id: equipo.id },
+        data: { estado: estadoNuevo },
+      });
+      await tx.historialEstado.create({
+        data: {
+          equipo_recepcion_id: equipo.id,
+          estado_anterior: equipo.estado,
+          estado_nuevo: estadoNuevo,
+          accion: 'APROBAR',
+          observaciones: 'Firmas de la etapa completadas',
+          realizado_por_id: firmanteId,
+        },
+      });
+    });
+
+    await this.avisarAvance(equipo, estadoNuevo);
+    this.notificacionesService.notificarRecepcionActualizada();
+
+    return { estado_nuevo: estadoNuevo };
   }
 
   /**
@@ -654,6 +732,52 @@ export class CertificadosService {
   }
 
   /**
+   * Con todas las firmas pero sin pago, el original no se abre: solo la copia
+   * provisional. El Jefe de Calidad, que administra los certificados, sí puede.
+   */
+  async exigirOriginalLiberado(id: number, user: HydratedUser) {
+    if (await this.esJefeCalidad(user)) return;
+    const certificado = await this.prisma.certificado.findUnique({
+      where: { id },
+      select: { equipo_recepcion: { select: { estado: true, orden_trabajo_id: true } } },
+    });
+    const equipo = certificado?.equipo_recepcion;
+    if (equipo?.estado !== EstadoRecepcion.LISTO_PARA_ENTREGA) return;
+    if (await originalLiberado(this.prisma, equipo.orden_trabajo_id)) return;
+    throw new ForbiddenException(
+      'El certificado original se libera cuando se registre el pago. Mientras tanto use la copia "Provisional".',
+    );
+  }
+
+  /**
+   * Copia con la marca "PROVISIONAL" para que el cliente revise el certificado
+   * antes de la entrega. No cuenta como descarga y no modifica el firmado.
+   */
+  async provisional(id: number, user: HydratedUser) {
+    // Mismos límites por laboratorio y por técnico que la descarga.
+    const { filePath, nombreOriginal } = await this.download(id, 'certificado', user);
+    const certificado = await this.prisma.certificado.findUnique({
+      where: { id },
+      select: { equipo_recepcion: { select: { estado: true, orden_trabajo_id: true } } },
+    });
+    if (certificado?.equipo_recepcion.estado !== EstadoRecepcion.LISTO_PARA_ENTREGA) {
+      throw new BadRequestException(
+        'La copia provisional se genera cuando el certificado ya tiene las firmas y falta entregarlo.',
+      );
+    }
+    if (await originalLiberado(this.prisma, certificado.equipo_recepcion.orden_trabajo_id)) {
+      throw new BadRequestException(
+        'El certificado original ya está liberado (pago o crédito registrado, o cliente militar): entregue el original.',
+      );
+    }
+    if (!fs.existsSync(filePath)) {
+      throw new NotFoundException('El archivo del certificado ya no está disponible en el servidor');
+    }
+    const contenido = await marcarProvisional(await fs.promises.readFile(filePath));
+    return { contenido, nombre: `PROVISIONAL_${nombreOriginal || `certificado_${id}.pdf`}` };
+  }
+
+  /**
    * Verificación pública de autenticidad — sin autenticación. Devuelve solo
    * metadatos seguros (nunca la ruta del archivo ni datos personales más
    * allá del nombre del técnico responsable).
@@ -678,7 +802,7 @@ export class CertificadosService {
         // certificado".
         nombre_original_certificado: true,
         equipo_recepcion: {
-          select: { equipo_descripcion: true },
+          select: { equipo_descripcion: true, estado: true },
         },
         firmas: {
           orderBy: { fecha_firma: 'asc' },
@@ -705,6 +829,9 @@ export class CertificadosService {
       ),
       nombre_documento: certificado.nombre_original_certificado,
       equipo: certificado.equipo_recepcion.equipo_descripcion,
+      // El QR también va en la copia provisional: la página avisa si el
+      // original todavía no salió.
+      entregado: certificado.equipo_recepcion.estado === EstadoRecepcion.FINALIZADO,
       firmas: certificado.firmas.map((f) => ({
         etapa: f.etapa,
         // El técnico y el jefe firman el reporte; el director firma el
@@ -773,7 +900,7 @@ export class CertificadosService {
       where: { id },
       include: {
         equipo_recepcion: {
-          select: { id: true },
+          select: { id: true, estado: true },
         },
       },
     });
@@ -782,7 +909,11 @@ export class CertificadosService {
       throw new NotFoundException(`Certificado con ID ${id} no encontrado`);
     }
 
-    return conNumeroFormateado(certificado);
+    const { id: equipoId, estado } = certificado.equipo_recepcion;
+    return {
+      ...conNumeroFormateado(certificado),
+      firmas_en_etapa: await firmasEnEtapa(this.prisma, equipoId, estado),
+    };
   }
 
   // Elimina el documento de un equipo SOLO mientras está en calibración

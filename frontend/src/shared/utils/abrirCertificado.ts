@@ -83,3 +83,28 @@ export async function abrirCertificado(
     throw new Error(mensajeDe(err, `No se pudo abrir el ${nombre}.`));
   }
 }
+
+/**
+ * Descarga la copia "PROVISIONAL" para que el cliente la revise. No gasta la
+ * única descarga del certificado.
+ */
+export async function descargarProvisional(certificadoId: number): Promise<void> {
+  const res = await api.get<Blob>(`/certificados/${certificadoId}/provisional`, {
+    responseType: 'blob',
+    validateStatus: () => true,
+  });
+  if (res.status >= 400) {
+    // Con responseType 'blob' el mensaje de error también llega como blob.
+    const cuerpo = await res.data.text().then(JSON.parse).catch(() => null);
+    throw new Error(
+      mensajeDe({ response: { data: cuerpo } }, 'No se pudo generar la copia provisional.'),
+    );
+  }
+  const nombre = /filename\*=UTF-8''([^;]+)/.exec(String(res.headers['content-disposition']))?.[1];
+  const url = URL.createObjectURL(res.data);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = nombre ? decodeURIComponent(nombre) : 'PROVISIONAL.pdf';
+  enlace.click();
+  URL.revokeObjectURL(url);
+}

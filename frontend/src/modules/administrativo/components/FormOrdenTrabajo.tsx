@@ -18,6 +18,7 @@ import FotosEquipo, { useMinimoFotos, type FotoEquipo } from './FotosEquipo';
 import EquiposProformaPendientes from './EquiposProformaPendientes';
 import { datosDeItem, pedirPendientes, type PendientesProforma } from './equiposProforma';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import { fechaHoy } from '../../../shared/utils/fechaHoy';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -107,7 +108,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     n_proforma: '',
     proforma_id: '',
     cliente_id: '',
-    fecha_ingreso: new Date().toISOString().split('T')[0],
+    fecha_ingreso: fechaHoy(),
     recibe_responsable_id: String(getUsuarioActual()?.persona_id ?? ''),
     observaciones: '',
   });

@@ -4,6 +4,7 @@
 // la lectura; debajo quedan las acciones operativas del sistema: cobros
 // (pagos + compensación), nota de entrega y cambio de estado.
 
+import { fechaHoy } from '../../../shared/utils/fechaHoy';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1468,7 +1469,7 @@ function FormPago({
   const esEdicion = !!pago;
   const [monto, setMonto] = useState(pago ? String(Number(pago.monto)) : ''); // '0' no: vacío
   const [fecha, setFecha] = useState(
-    (pago?.fecha ?? new Date().toISOString()).slice(0, 10),
+    pago?.fecha?.slice(0, 10) ?? fechaHoy(),
   );
   const [metodo, setMetodo] = useState(pago?.metodo ?? 'EFECTIVO');
   const [referencia, setReferencia] = useState(pago?.referencia ?? '');
@@ -1920,9 +1921,7 @@ function FormNotaEntrega({
   onCreada: () => void;
 }) {
   const [recibidoPor, setRecibidoPor] = useState('');
-  const [fechaEntrega, setFechaEntrega] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [fechaEntrega, setFechaEntrega] = useState(fechaHoy);
   const [observaciones, setObservaciones] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const { toast } = useToast();
