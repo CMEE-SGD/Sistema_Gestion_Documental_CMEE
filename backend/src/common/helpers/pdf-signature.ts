@@ -74,7 +74,17 @@ function verificarFirmaEnIndice(
   }
 
   try {
-    const p7Asn1 = forge.asn1.fromDer(extraido.signature);
+    // No se usa `extraido.signature`: la librería recorta los ceros finales del
+    // hueco y se lleva también los de una firma que termina en 00 (1 de cada
+    // 256). Se lee el hueco completo y forge ignora el relleno sobrante.
+    const [inicio, largo, fin] = extraido.ByteRange;
+    const hueco = pdfBuffer
+      .subarray(inicio + largo + 1, fin)
+      .toString('latin1')
+      .replace(/[^0-9a-f]/gi, '');
+    const p7Asn1 = forge.asn1.fromDer(Buffer.from(hueco, 'hex').toString('binary'), {
+      parseAllBytes: false,
+    } as any);
     // El PDF que firmamos siempre produce PKCS#7 SignedData (nunca
     // EnvelopedData) — la unión del tipo viene de que messageFromAsn1
     // soporta ambos casos en general.
