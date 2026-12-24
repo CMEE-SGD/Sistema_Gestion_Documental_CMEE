@@ -449,9 +449,10 @@ export class DashboardService {
       return e;
     };
 
-    recibidos.forEach(r => ensureLab(r.laboratorio_id, r.laboratorio.nombre).recibidos++);
-    finalizados.forEach(f => ensureLab(f.laboratorio_id, f.laboratorio.nombre).calibrados++);
-    enTramiteAhora.forEach(t => ensureLab(t.laboratorio_id, t.laboratorio.nombre).enTramite++);
+    // Los equipos que aún no tienen laboratorio (RF-24) no cuentan en ninguno.
+    recibidos.forEach(r => r.laboratorio && ensureLab(r.laboratorio_id, r.laboratorio.nombre).recibidos++);
+    finalizados.forEach(f => f.laboratorio && ensureLab(f.laboratorio_id, f.laboratorio.nombre).calibrados++);
+    enTramiteAhora.forEach(t => t.laboratorio && ensureLab(t.laboratorio_id, t.laboratorio.nombre).enTramite++);
 
     // 3. Pipeline por estado (del flujo de recepción) — dónde está el flujo
     // bloqueado ahora mismo.
@@ -647,7 +648,7 @@ export class DashboardService {
         modelo: e.modelo,
         serie: e.codigo_serie,
         codigoCmee: e.codigo_cmee,
-        laboratorio: e.laboratorio.nombre,
+        laboratorio: e.laboratorio?.nombre ?? 'Por asignar',
         orden: e.orden_trabajo.orden_trabajo_fisica,
         estado: e.estado,
         fechaCalibracion: e.fecha_calibracion,

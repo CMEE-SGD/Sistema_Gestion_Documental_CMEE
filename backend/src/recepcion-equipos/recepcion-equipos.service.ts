@@ -1,6 +1,8 @@
 import { repartirComprobante } from '../facturacion/repartir-comprobante';
 import { datosFaltantes } from '../common/helpers/datos-cliente';
 import { equiposPendientes, validarEquiposDeLaProforma } from './equipos-proforma';
+import { asignarLaboratorios, avisarPendientesDeLaboratorio } from './asignar-laboratorio';
+import { AsignarLaboratorioDto } from './dto/asignar-laboratorio.dto';
 import {
   Injectable,
   BadRequestException,
@@ -537,20 +539,15 @@ export class RecepcionEquiposService {
     await validarEquiposDeLaProforma(
       this.prisma,
       dto.proforma_id,
-      dto.equipos.filter((e) => e.equipo_principal_indice == null),
+      dto.equipos,
     );
 
     const { equipos, proforma_id, orden_trabajo_fisica: _numeroIgnorado, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
 
-    await this.validarSubAreasDeEquipos(equipos);
-    this.validarEnlacesDeEquipos(equipos);
-    // RF-16: cada equipo físico entra con fotos (las filas "en otro
-    // laboratorio" son el mismo equipo, no repiten fotos).
+    // RF-16: cada equipo entra con fotos.
     for (const equipo of equipos) {
-      if (equipo.equipo_principal_indice == null) {
-        exigirFotos(new Set(equipo.foto_ids).size, equipo.equipo_descripcion);
-      }
+      exigirFotos(new Set(equipo.foto_ids).size, equipo.equipo_descripcion);
     }
     await this.validarFotosNuevas(equipos.flatMap((e) => e.foto_ids ?? []));
 
@@ -567,14 +564,8 @@ export class RecepcionEquiposService {
             ...proformaSync,
             fecha_ingreso: toDate(dto.fecha_ingreso),
             equipos: {
-              create: equipos.map((equipo) => {
-                // `equipo_principal_indice` solo sirve para enlazar (abajo).
-                const { equipo_principal_indice: _ignorado, foto_ids: _fotos, ...datos } = equipo;
-                return {
-                  ...datos,
-                  fecha_ingreso_laboratorio: toDate(datos.fecha_ingreso_laboratorio),
-                };
-              }),
+              // Sin laboratorio: lo asigna el Jefe de Departamento Técnico (RF-24).
+              create: equipos.map(({ foto_ids: _fotos, ...datos }) => datos),
             },
           },
           include: { equipos: { select: { id: true }, orderBy: { id: 'asc' as const } } },
@@ -584,23 +575,18 @@ export class RecepcionEquiposService {
           await this.asignarFotos(tx, creada.equipos[i].id, equipos[i].foto_ids);
         }
 
-        // Las filas "mismo equipo en otro laboratorio" se enlazan a su principal
-        // (los equipos se crean en el orden recibido, así que por posición).
-        for (let i = 0; i < equipos.length; i++) {
-          const indice = equipos[i].equipo_principal_indice;
-          if (indice == null) continue;
-          await tx.equipoRecepcion.update({
-            where: { id: creada.equipos[i].id },
-            data: { equipo_principal_id: creada.equipos[indice].id },
-          });
-        }
-
         return tx.ordenTrabajo.findUnique({
           where: { id: creada.id },
           include: construirOrdenInclude(),
         });
       });
       this.notificacionesService.notificarRecepcionActualizada();
+      await avisarPendientesDeLaboratorio(
+        this.prisma,
+        this.notificacionesService,
+        orden!.orden_trabajo_fisica,
+        orden!.equipos.map((e) => e.id),
+      );
       return orden;
     } catch (error: any) {
       if (error?.code === 'P2002' && intento < 5) continue;
@@ -713,7 +699,6 @@ export class RecepcionEquiposService {
     ordenId: number,
     equipos: {
       id?: number;
-      equipo_principal_id?: number;
       equipo_descripcion?: string;
       foto_ids?: number[];
     }[],
@@ -728,7 +713,7 @@ export class RecepcionEquiposService {
     for (const equipo of equipos) {
       const nombre = equipo.equipo_descripcion ?? '';
       if (!equipo.id) {
-        if (!equipo.equipo_principal_id) exigirFotos(new Set(equipo.foto_ids).size, nombre);
+        exigirFotos(new Set(equipo.foto_ids).size, nombre);
         nuevas.push(...(equipo.foto_ids ?? []));
         continue;
       }
@@ -743,113 +728,6 @@ export class RecepcionEquiposService {
 
     await this.validarFotosNuevas(nuevas);
     return quitadas;
-  }
-
-  /**
-   * Un mismo equipo puede calibrarse en varios laboratorios (una fila por
-   * laboratorio, enlazadas). Aquí se valida, al crear la orden, que cada enlace
-   * apunte a una fila anterior que no sea a su vez un enlace y que un mismo
-   * equipo no repita laboratorio.
-   */
-  private validarEnlacesDeEquipos(
-    equipos: { equipo_principal_indice?: number; laboratorio_id?: number }[],
-  ) {
-    const labsPorPrincipal = new Map<number, Set<number>>();
-    equipos.forEach((equipo, i) => {
-      if (equipo.equipo_principal_indice == null) {
-        labsPorPrincipal.set(i, new Set([equipo.laboratorio_id as number]));
-      }
-    });
-    equipos.forEach((equipo, i) => {
-      const indice = equipo.equipo_principal_indice;
-      if (indice == null) return;
-      if (indice >= i || equipos[indice]?.equipo_principal_indice != null) {
-        throw new BadRequestException(
-          'Un equipo en otro laboratorio debe enlazarse a un equipo principal anterior de la misma orden.',
-        );
-      }
-      const usados = labsPorPrincipal.get(indice)!;
-      if (usados.has(equipo.laboratorio_id as number)) {
-        throw new BadRequestException(
-          'Un mismo equipo no puede repetir el laboratorio: elija otro laboratorio para esa fila.',
-        );
-      }
-      usados.add(equipo.laboratorio_id as number);
-    });
-  }
-
-  /**
-   * Al editar una orden, un equipo NUEVO puede enlazarse como "el mismo equipo
-   * en otro laboratorio" de uno existente. El principal debe ser de esta misma
-   * orden y no ser él mismo un enlace, y el laboratorio no puede repetirse
-   * dentro del grupo.
-   */
-  private async validarEnlacesAlEditar(
-    ordenId: number,
-    equipos: { id?: number; equipo_principal_id?: number; laboratorio_id?: number }[],
-  ) {
-    const nuevosEnlazados = equipos.filter((e) => !e.id && e.equipo_principal_id);
-    if (nuevosEnlazados.length === 0) return;
-
-    const grupo = await this.prisma.equipoRecepcion.findMany({
-      where: { orden_trabajo_id: ordenId },
-      select: { id: true, laboratorio_id: true, equipo_principal_id: true },
-    });
-    const porId = new Map(grupo.map((e) => [e.id, e]));
-
-    // Laboratorios ya usados por el equipo principal y sus filas adicionales.
-    const usadosPorPrincipal = new Map<number, Set<number>>();
-    for (const nuevo of nuevosEnlazados) {
-      const principal = porId.get(nuevo.equipo_principal_id as number);
-      if (!principal || principal.equipo_principal_id != null) {
-        throw new BadRequestException(
-          'El equipo principal no pertenece a esta orden o ya es una fila de otro laboratorio.',
-        );
-      }
-      if (!usadosPorPrincipal.has(principal.id)) {
-        const usados = new Set<number>([principal.laboratorio_id]);
-        grupo
-          .filter((e) => e.equipo_principal_id === principal.id)
-          .forEach((e) => usados.add(e.laboratorio_id));
-        usadosPorPrincipal.set(principal.id, usados);
-      }
-      const usados = usadosPorPrincipal.get(principal.id)!;
-      if (usados.has(nuevo.laboratorio_id as number)) {
-        throw new BadRequestException(
-          'Ese equipo ya se calibra en ese laboratorio: elija otro laboratorio.',
-        );
-      }
-      usados.add(nuevo.laboratorio_id as number);
-    }
-  }
-
-  // Evita que un equipo quede etiquetado con una sub-área que en realidad
-  // pertenece a otro laboratorio distinto al que se le asignó — mismo
-  // criterio que ya se usa para validar servicio_id en certificados.service.ts.
-  // Solo valida las filas que traen sub-área Y laboratorio definido (en la
-  // edición, la sub-área se decide por el laboratorio seleccionado).
-  private async validarSubAreasDeEquipos(
-    equipos: { laboratorio_id?: number; sub_area_id?: number }[],
-  ) {
-    const conSubArea = equipos.filter(
-      (e) => e.sub_area_id != null && e.laboratorio_id != null,
-    );
-    if (conSubArea.length === 0) return;
-
-    const subAreas = await this.prisma.subAreaLaboratorio.findMany({
-      where: { id: { in: conSubArea.map((e) => e.sub_area_id!) } },
-      select: { id: true, laboratorio_id: true },
-    });
-    const porId = new Map(subAreas.map((s) => [s.id, s]));
-
-    for (const equipo of conSubArea) {
-      const subArea = porId.get(equipo.sub_area_id!);
-      if (!subArea || subArea.laboratorio_id !== equipo.laboratorio_id) {
-        throw new BadRequestException(
-          'La sub-área seleccionada no pertenece al laboratorio elegido para ese equipo.',
-        );
-      }
-    }
   }
 
   async findAll(
@@ -1009,7 +887,7 @@ export class RecepcionEquiposService {
       await validarEquiposDeLaProforma(
         this.prisma,
         proformaFinal,
-        (dto.equipos ?? []).filter((e) => !e.id && !e.equipo_principal_id) as {
+        (dto.equipos ?? []).filter((e) => !e.id) as {
           equipo_descripcion: string;
           proforma_item?: number;
         }[],
@@ -1019,11 +897,6 @@ export class RecepcionEquiposService {
 
     const { equipos, equipos_eliminar, proforma_id, ...header } = dto;
     const proformaSync = await this.resolverProformaSync(proforma_id);
-
-    if (equipos && equipos.length > 0) {
-      await this.validarSubAreasDeEquipos(equipos);
-      await this.validarEnlacesAlEditar(id, equipos);
-    }
 
     // Equipos que el usuario quitó expresamente en el formulario. Se eliminan
     // solo los ids indicados en `equipos_eliminar` y NO los que simplemente
@@ -1131,16 +1004,7 @@ export class RecepcionEquiposService {
               ...(equipo.tipo_requerimiento !== undefined
                 ? { tipo_requerimiento: equipo.tipo_requerimiento || null }
                 : {}),
-              laboratorio_id: equipo.laboratorio_id,
-              fecha_ingreso_laboratorio: toDate(
-                equipo.fecha_ingreso_laboratorio,
-              ),
             };
-            // La sub-área es opcional: solo se toca si el cliente la envía
-            // explícitamente (undefined = dejarla como está; null = quitarla).
-            if (equipo.sub_area_id !== undefined) {
-              dataEquipo.sub_area_id = equipo.sub_area_id;
-            }
 
             if (equipo.id) {
               await tx.equipoRecepcion.update({
@@ -1154,10 +1018,6 @@ export class RecepcionEquiposService {
                   ...dataEquipo,
                   orden_trabajo_id: id,
                   proforma_item: equipo.proforma_item ?? null,
-                  // "Mismo equipo en otro laboratorio" (ver validarEnlacesAlEditar).
-                  ...(equipo.equipo_principal_id
-                    ? { equipo_principal_id: equipo.equipo_principal_id }
-                    : {}),
                 },
               });
               await this.asignarFotos(tx, nuevo.id, equipo.foto_ids);
@@ -1196,6 +1056,14 @@ export class RecepcionEquiposService {
       });
       await borrarArchivosFoto([...fotosQuitadas, ...fotosDeEliminados]);
       this.notificacionesService.notificarRecepcionActualizada();
+      // Los equipos agregados también entran sin laboratorio.
+      const previos = new Set(actual.equipos.map((e) => e.id));
+      await avisarPendientesDeLaboratorio(
+        this.prisma,
+        this.notificacionesService,
+        orden!.orden_trabajo_fisica,
+        orden!.equipos.filter((e) => !previos.has(e.id)).map((e) => e.id),
+      );
       return orden;
     } catch (error: any) {
       // P2002 = violación de unicidad (ej. el nº de orden física ya existe)
@@ -1336,6 +1204,11 @@ export class RecepcionEquiposService {
     },
   ) {
     const equipo = await this.findOneEquipo(equipoId);
+    if (equipo.laboratorio_id == null) {
+      throw new BadRequestException(
+        'Primero el Jefe de Departamento Técnico debe asignar el laboratorio.',
+      );
+    }
 
     if (user && !user.isGod) {
       const n = normalizePuesto(user.puesto ?? '');
@@ -1365,6 +1238,15 @@ export class RecepcionEquiposService {
     this.notificacionesService.notificarRecepcionActualizada();
 
     return equipoActualizado;
+  }
+
+  /** RF-24: el Jefe de Departamento Técnico asigna el laboratorio. */
+  asignarLaboratorio(
+    equipoId: number,
+    dto: AsignarLaboratorioDto,
+    user?: { isGod?: boolean; puesto?: string },
+  ) {
+    return asignarLaboratorios(this.prisma, this.notificacionesService, equipoId, dto, user);
   }
 
   async updateEquipoStatus(
@@ -1399,6 +1281,10 @@ export class RecepcionEquiposService {
     const equipo = await this.findOneEquipo(equipoId);
     const estadoAnterior = equipo.estado;
     const estadoNuevo = dto.estado;
+
+    if (equipo.laboratorio_id == null && estadoNuevo !== EstadoRecepcion.EN_ESPERA) {
+      throw new BadRequestException('El equipo todavía no tiene laboratorio asignado.');
+    }
 
     if (estadoNuevo === estadoAnterior) {
       throw new BadRequestException(
@@ -1480,7 +1366,8 @@ export class RecepcionEquiposService {
     let estadoNuevo: EstadoRecepcion | null = null;
 
     const esObservador = n.includes('observador');
-    const esTecnico = n.includes('tecnico') && !n.includes('observador');
+    const esTecnico =
+      n.includes('tecnico') && !n.includes('observador') && !n.includes('jefe');
     // "Jefe Departamento Gestión de la Calidad" no participa de este flujo,
     // pero su puesto también contiene la palabra "jefe" — se excluye para
     // que no cuele como Jefe de Laboratorio en REVISION_JEFE.

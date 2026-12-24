@@ -235,7 +235,7 @@ export default function VistaDetalleEquipo({
                   Laboratorio Destino
                 </span>
                 <span className="text-base font-semibold">
-                  {equipo.laboratorio?.nombre || '—'}
+                  {equipo.laboratorio?.nombre || 'Por asignar'}
                 </span>
                 {equipo.sub_area?.nombre && (
                   <span className="ml-1.5 text-xs text-muted-foreground">

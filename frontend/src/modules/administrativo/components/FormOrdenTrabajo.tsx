@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Trash2, Loader2, UserPlus, Split } from 'lucide-react';
+import { Plus, Trash2, Loader2, UserPlus } from 'lucide-react';
 import api from '../../../core/api/axios';
 import DatosIngresoOrden, {
   SelectTipoRequerimiento,
@@ -27,22 +27,9 @@ interface ClienteOption {
   nombre: string;
 }
 
-interface LaboratorioOption {
-  id: number;
-  nombre: string;
-}
-
-interface SubAreaOption {
-  id: number;
-  codigo: string;
-  nombre: string;
-}
-
 interface EquipoForm {
-  // Identificador interno de la fila y, si es "el mismo equipo en otro
-  // laboratorio", el de la fila principal a la que está enlazada.
+  // Identificador interno de la fila.
   uid: string;
-  principalUid?: string;
   equipo_descripcion: string;
   marca: string;
   modelo: string;
@@ -51,9 +38,6 @@ interface EquipoForm {
   accesorios: string;
   requerimientos_calibracion: string;
   tipo_requerimiento: string;
-  laboratorio_id: string;
-  sub_area_id: string;
-  fecha_ingreso_laboratorio: string;
   fotos: FotoEquipo[];
   /** Ítem de la proforma del que salió la fila. */
   proforma_item?: number;
@@ -82,18 +66,6 @@ interface Props {
 // Component
 // ---------------------------------------------------------------------------
 
-// Datos del equipo físico: se copian y se mantienen iguales en todas las filas
-// del mismo equipo (una por laboratorio). Los requerimientos de calibración, el
-// laboratorio y la fecha de ingreso son propios de cada laboratorio.
-const CAMPOS_FISICOS: (keyof EquipoForm)[] = [
-  'equipo_descripcion',
-  'marca',
-  'modelo',
-  'codigo_serie',
-  'codigo_cmee',
-  'accesorios',
-];
-
 const nuevoUid = () => Math.random().toString(36).slice(2, 10);
 
 const equipoVacio = (): EquipoForm => ({
@@ -106,9 +78,6 @@ const equipoVacio = (): EquipoForm => ({
   accesorios: '',
   requerimientos_calibracion: '',
   tipo_requerimiento: '',
-  laboratorio_id: '',
-  sub_area_id: '',
-  fecha_ingreso_laboratorio: '',
   fotos: [],
 });
 
@@ -117,7 +86,6 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   const { toast } = useToast();
   const minimoFotos = useMinimoFotos();
   const [clientes, setClientes] = useState<ClienteOption[]>([]);
-  const [laboratorios, setLaboratorios] = useState<LaboratorioOption[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [proformas, setProformas] = useState<
     {
@@ -132,27 +100,6 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   // RF-01: equipos cotizados en la proforma elegida.
   const [cotizados, setCotizados] = useState<PendientesProforma | null>(null);
   const proformaPedida = useRef('');
-
-  // Sub-áreas por laboratorio — cargadas bajo demanda cuando se elige un
-  // laboratorio en alguna fila; casi todos los laboratorios no tienen
-  // ninguna, así que la columna se mantiene oculta para esos casos.
-  const [subAreasPorLab, setSubAreasPorLab] = useState<
-    Record<number, SubAreaOption[]>
-  >({});
-
-  const cargarSubAreas = useCallback(
-    async (laboratorioId: number) => {
-      if (subAreasPorLab[laboratorioId]) return;
-      try {
-        const res = await api.get(`/laboratorios/${laboratorioId}/sub-areas`);
-        setSubAreasPorLab((prev) => ({ ...prev, [laboratorioId]: res.data }));
-      } catch {
-        // Sin sub-áreas para elegir; el equipo sigue quedando asignado al
-        // laboratorio igual, solo sin distinguir sub-área.
-      }
-    },
-    [subAreasPorLab],
-  );
 
   // PATCH: Header state — recibe_responsable_id se auto-asigna del usuario logueado
   const [header, setHeader] = useState<HeaderForm>({
@@ -187,16 +134,12 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   }, []);
 
   useEffect(() => {
-    Promise.all([fetchClientes(), api.get('/laboratorios')])
-      .then(([, resLabs]) => {
-        setLaboratorios(resLabs.data);
-      })
-      .catch(async (err: unknown) => {
+    fetchClientes().catch(async (err: unknown) => {
         const apiErr = err as { response?: { data?: { message?: string } } };
         await alert({
           message:
             apiErr?.response?.data?.message ||
-            'No se pudieron cargar los catálogos de clientes/laboratorios.',
+            'No se pudo cargar el catálogo de clientes.',
         });
       });
   }, [fetchClientes, alert]);
@@ -275,33 +218,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     field: keyof EquipoForm,
     value: string,
   ) => {
-    if (field === 'laboratorio_id') {
-      // La sub-área es específica del laboratorio — al cambiarlo, la
-      // elección anterior deja de tener sentido.
-      setEquipos((prev) =>
-        prev.map((eq, i) =>
-          i === index ? { ...eq, laboratorio_id: value, sub_area_id: '' } : eq,
-        ),
-      );
-      if (value) cargarSubAreas(Number(value));
-      return;
-    }
-    setEquipos((prev) => {
-      const origen = prev[index];
-      return prev.map((eq, i) => {
-        if (i === index) return { ...eq, [field]: value };
-        // Los datos del equipo físico se replican en sus otras filas.
-        if (
-          origen &&
-          !origen.principalUid &&
-          eq.principalUid === origen.uid &&
-          CAMPOS_FISICOS.includes(field)
-        ) {
-          return { ...eq, [field]: value };
-        }
-        return eq;
-      });
-    });
+    setEquipos((prev) => prev.map((eq, i) => (i === index ? { ...eq, [field]: value } : eq)));
   };
 
   const cambiarFotos = (uid: string, cambio: (fotos: FotoEquipo[]) => FotoEquipo[]) =>
@@ -311,39 +228,8 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     setEquipos((prev) => [...prev, equipoVacio()]);
   };
 
-  // "Agregar este equipo en otro laboratorio": copia el equipo en una fila
-  // nueva, enlazada a la principal, para elegir allí el otro laboratorio.
-  const addOtroLaboratorio = (index: number) => {
-    setEquipos((prev) => {
-      const principal = prev[index];
-      if (!principal || principal.principalUid) return prev;
-      const copia: EquipoForm = {
-        ...equipoVacio(),
-        principalUid: principal.uid,
-        equipo_descripcion: principal.equipo_descripcion,
-        marca: principal.marca,
-        modelo: principal.modelo,
-        codigo_serie: principal.codigo_serie,
-        codigo_cmee: principal.codigo_cmee,
-        accesorios: principal.accesorios,
-      };
-      // Se coloca justo después de la última fila del mismo equipo.
-      let ultimo = index;
-      prev.forEach((eq, i) => {
-        if (eq.principalUid === principal.uid) ultimo = i;
-      });
-      return [...prev.slice(0, ultimo + 1), copia, ...prev.slice(ultimo + 1)];
-    });
-  };
-
   const removeEquipo = (index: number) => {
-    setEquipos((prev) => {
-      const quitado = prev[index];
-      // Quitar el equipo principal quita también sus filas de otros laboratorios.
-      return prev.filter(
-        (eq, i) => i !== index && !(quitado && !quitado.principalUid && eq.principalUid === quitado.uid),
-      );
-    });
+    setEquipos((prev) => prev.filter((_, i) => i !== index));
   };
 
   // ------------------------------------------------------------------
@@ -377,23 +263,8 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
     equipos.forEach((eq, i) => {
       if (!eq.equipo_descripcion.trim())
         errs[`equipos.${i}.equipo_descripcion`] = 'Descripción requerida';
-      if (!eq.principalUid && eq.fotos.length < minimoFotos)
+      if (eq.fotos.length < minimoFotos)
         errs[`equipos.${i}.fotos`] = `Agregue al menos ${minimoFotos} foto(s)`;
-      if (!eq.laboratorio_id)
-        errs[`equipos.${i}.laboratorio_id`] = 'Seleccione un laboratorio';
-      else {
-        // Un mismo equipo no puede repetir laboratorio entre sus filas.
-        const grupo = eq.principalUid ?? eq.uid;
-        const repetido = equipos.some(
-          (otro, j) =>
-            j < i &&
-            (otro.principalUid ?? otro.uid) === grupo &&
-            otro.laboratorio_id === eq.laboratorio_id,
-        );
-        if (repetido)
-          errs[`equipos.${i}.laboratorio_id`] =
-            'Este equipo ya se calibra en ese laboratorio';
-      }
     });
 
     if (cedulaErronea(ingreso.firma_cliente_ci) || cedulaErronea(ingreso.firma_cmee_ci))
@@ -425,11 +296,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
         observaciones: header.observaciones.trim() || undefined,
         ...datosIngresoPayload(ingreso),
         equipos: equipos.map((eq) => ({
-          proforma_item: eq.principalUid ? undefined : eq.proforma_item,
-          // Fila enlazada: posición de su equipo principal dentro de esta lista.
-          equipo_principal_indice: eq.principalUid
-            ? equipos.findIndex((p) => p.uid === eq.principalUid)
-            : undefined,
+          proforma_item: eq.proforma_item,
           equipo_descripcion: eq.equipo_descripcion.trim(),
           marca: eq.marca.trim() || undefined,
           modelo: eq.modelo.trim() || undefined,
@@ -439,11 +306,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           requerimientos_calibracion:
             eq.requerimientos_calibracion.trim() || undefined,
           tipo_requerimiento: eq.tipo_requerimiento || undefined,
-          laboratorio_id: Number(eq.laboratorio_id),
-          sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : undefined,
-          fecha_ingreso_laboratorio:
-            eq.fecha_ingreso_laboratorio || undefined,
-          foto_ids: eq.principalUid ? undefined : eq.fotos.map((f) => f.id),
+          foto_ids: eq.fotos.map((f) => f.id),
         })),
       });
 
@@ -642,6 +505,10 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
           )}
         </div>
 
+        <p className="mb-3 text-sm text-muted-foreground">
+          El laboratorio de cada equipo lo asigna después el Jefe de Departamento Técnico.
+        </p>
+
         {/* PATCH: overflow-x-auto para evitar ruptura en pantallas estrechas */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
@@ -658,8 +525,6 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                 <th className="px-3 py-3 min-w-[120px]">Serie</th>
                 <th className="px-3 py-3 min-w-[150px]">Accesorios</th>
                 <th className="px-3 py-3 min-w-[150px]">Req. Calibración</th>
-                <th className="px-3 py-3 min-w-[180px]">Laboratorio Destino</th>
-                <th className="px-3 py-3 min-w-[150px]">Fecha Ingreso Lab</th>
                 <th className="px-3 py-3 min-w-[60px] text-center">Acción</th>
               </tr>
             </thead>
@@ -667,9 +532,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
               {equipos.map((eq, i) => (
                 <tr
                   key={eq.uid}
-                  className={`border-b border-border transition-colors hover:bg-muted/50 ${
-                    eq.principalUid ? 'bg-sky-50/60' : ''
-                  }`}
+                  className="border-b border-border transition-colors hover:bg-muted/50"
                 >
                   {/* PATCH: orden de columnas según layout Excel */}
                   <td className="px-3 py-2.5 align-top">
@@ -698,20 +561,13 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                         {errors[`equipos.${i}.equipo_descripcion`]}
                       </p>
                     )}
-                    {eq.principalUid && (
-                      <p className="mt-1 text-xs font-medium text-sky-700">
-                        ↳ Mismo equipo, en otro laboratorio
-                      </p>
-                    )}
                   </td>
                   <td className="px-3 py-2.5 align-top">
-                    {!eq.principalUid && (
-                      <FotosEquipo
+                    <FotosEquipo
                         fotos={eq.fotos}
                         onAdd={(foto) => cambiarFotos(eq.uid, (f) => [...f, foto])}
                         onRemove={(id) => cambiarFotos(eq.uid, (f) => f.filter((x) => x.id !== id))}
                       />
-                    )}
                     {errors[`equipos.${i}.fotos`] && (
                       <p className="mt-1 text-xs text-destructive">{errors[`equipos.${i}.fotos`]}</p>
                     )}
@@ -779,72 +635,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
                       className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                   </td>
-                  <td className="px-3 py-2.5 align-top">
-                    <select
-                      value={eq.laboratorio_id}
-                      onChange={(e) =>
-                        handleEquipoChange(i, 'laboratorio_id', e.target.value)
-                      }
-                      className={inputClass(`equipos.${i}.laboratorio_id`)}
-                    >
-                      <option value="">Seleccione…</option>
-                      {laboratorios.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.nombre}
-                        </option>
-                      ))}
-                    </select>
-                    {errors[`equipos.${i}.laboratorio_id`] && (
-                      <p className="mt-1 text-xs text-destructive">
-                        {errors[`equipos.${i}.laboratorio_id`]}
-                      </p>
-                    )}
-                    {(() => {
-                      const opciones = eq.laboratorio_id
-                        ? subAreasPorLab[Number(eq.laboratorio_id)]
-                        : undefined;
-                      // Solo se despliega si el laboratorio elegido
-                      // realmente se divide en más de una sub-área — la
-                      // inmensa mayoría no, así que no aparece nada extra.
-                      if (!opciones || opciones.length < 2) return null;
-                      return (
-                        <select
-                          value={eq.sub_area_id}
-                          onChange={(e) =>
-                            handleEquipoChange(i, 'sub_area_id', e.target.value)
-                          }
-                          className="mt-1.5 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <option value="">Sub-área: sin especificar</option>
-                          {opciones.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-3 py-2.5 align-top">
-                    <CampoFecha
-                      value={eq.fecha_ingreso_laboratorio}
-                      onChange={(e) =>
-                        handleEquipoChange(i, 'fecha_ingreso_laboratorio', e.target.value)
-                      }
-                      className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  </td>
                   <td className="px-3 py-2.5 text-center align-top">
-                    {!eq.principalUid && (
-                      <button
-                        type="button"
-                        onClick={() => addOtroLaboratorio(i)}
-                        className="mb-1 inline-flex items-center justify-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-sky-100 hover:text-sky-700"
-                        title="Calibrar este mismo equipo en otro laboratorio"
-                      >
-                        <Split className="h-5 w-5" />
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => removeEquipo(i)}
@@ -866,7 +657,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
             items={cotizados.items}
             libres={(i) =>
               i.pendiente -
-              equipos.filter((e) => !e.principalUid && e.proforma_item === i.orden).length
+              equipos.filter((e) => e.proforma_item === i.orden).length
             }
             onAgregar={(i) =>
               setEquipos((prev) => [...prev, { ...equipoVacio(), ...datosDeItem(i) }])

@@ -45,32 +45,9 @@ export class CreateEquipoRecepcionDto {
   @IsIn(['GENERAL', 'ESPECIFICO'], { message: 'El tipo de requerimiento debe ser GENERAL o ESPECIFICO' })
   tipo_requerimiento?: 'GENERAL' | 'ESPECIFICO' | null;
 
-  @IsInt()
-  @IsNotEmpty({ message: 'Debe asignar el equipo a un laboratorio' })
-  laboratorio_id: number;
-
-  // Sub-área interna del laboratorio, para los pocos laboratorios que
-  // internamente se dividen en más de una sección (cada una con su propio
-  // encargado). Opcional: la inmensa mayoría de laboratorios no la usa.
-  @IsInt()
-  @IsOptional()
-  sub_area_id?: number;
-
-  @IsDateString()
-  @IsOptional()
-  fecha_ingreso_laboratorio?: string;
-
   @IsEnum(EstadoRecepcion)
   @IsOptional()
   estado?: EstadoRecepcion;
-
-  // Al CREAR una orden: posición (0, 1, 2…) dentro de `equipos` de la fila
-  // principal cuando esta fila es el mismo equipo calibrado en OTRO laboratorio.
-  // Debe apuntar a una fila anterior. No se guarda: solo sirve para enlazarlas.
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  equipo_principal_indice?: number;
 
   // Posición del ítem de la proforma que corresponde a este equipo (RF-01).
   @IsInt()

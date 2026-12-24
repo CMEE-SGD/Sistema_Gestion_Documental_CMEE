@@ -6,9 +6,9 @@
 // La fase de cada equipo no se
 // toca desde aquí (se mueve con el flujo o con "cambiar fase" del admin).
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, Plus, Trash2, UserPlus, Split } from 'lucide-react';
+import { X, Loader2, Plus, Trash2, UserPlus } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useFirmasOrden } from './FirmaOrdenTrabajo';
 import DatosIngresoOrden, {
@@ -41,17 +41,6 @@ interface ClienteOption {
   nombre: string;
 }
 
-interface LaboratorioOption {
-  id: number;
-  nombre: string;
-}
-
-interface SubAreaOption {
-  id: number;
-  codigo: string;
-  nombre: string;
-}
-
 // Equipo editable — los valores de formulario son strings; `id` presente
 // significa que es un equipo ya existente (se actualiza) y ausente que es
 // uno nuevo (se crea).
@@ -67,9 +56,8 @@ interface EquipoEdit {
   accesorios: string;
   requerimientos_calibracion: string;
   tipo_requerimiento: string;
-  laboratorio_id: string;
-  sub_area_id: string;
-  fecha_ingreso_laboratorio: string;
+  // Solo para mostrarlo: lo asigna el Jefe de Departamento Técnico.
+  laboratorio_nombre?: string;
   fotos: FotoEquipo[];
   // Identifica la fila en pantalla (las nuevas aún no tienen `id`).
   uid: string;
@@ -88,8 +76,7 @@ function toDateInput(iso: string | null | undefined): string {
 }
 
 // Datos del equipo físico: se mantienen iguales en las filas de un mismo equipo
-// (una por laboratorio). Los requerimientos de calibración, el laboratorio y la
-// fecha de ingreso son propios de cada laboratorio.
+// (una por laboratorio). Los requerimientos de calibración son de cada una.
 const CAMPOS_FISICOS: (keyof EquipoEdit)[] = [
   'equipo_descripcion',
   'marca',
@@ -109,9 +96,6 @@ function nuevoEquipoVacio(): EquipoEdit {
     accesorios: '',
     requerimientos_calibracion: '',
     tipo_requerimiento: '',
-    laboratorio_id: '',
-    sub_area_id: '',
-    fecha_ingreso_laboratorio: '',
     fotos: [],
     uid: Math.random().toString(36).slice(2, 10),
   };
@@ -120,7 +104,6 @@ function nuevoEquipoVacio(): EquipoEdit {
 // Equipo como viene en la orden a editar — el detalle del backend incluye
 // sub_area_id aunque el tipo base de VistaDetalleOrden no lo declare.
 type EquipoDetalleConSubArea = OrdenTrabajoDetalle['equipos'][number] & {
-  sub_area_id?: number | null;
   equipo_principal_id?: number | null;
   proforma_item?: number | null;
 };
@@ -134,7 +117,6 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
   const minimoFotos = useMinimoFotos();
 
   const [clientes, setClientes] = useState<ClienteOption[]>([]);
-  const [laboratorios, setLaboratorios] = useState<LaboratorioOption[]>([]);
   // Proformas del módulo financiero — catálogo silencioso: si el usuario no
   // tiene acceso al módulo financiero, el vínculo queda vacío sin romper nada.
   const [proformas, setProformas] = useState<
@@ -146,46 +128,15 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isClienteModalOpen, setIsClienteModalOpen] = useState(false);
 
-  // Sub-áreas por laboratorio — cargadas bajo demanda (igual que en el
-  // formulario de creación).
-  const [subAreasPorLab, setSubAreasPorLab] = useState<
-    Record<number, SubAreaOption[]>
-  >({});
-
-  // Laboratorios cuyas sub-áreas ya se pidieron. Va en una ref y NO en el
-  // estado a propósito: si `cargarSubAreas` dependiera de `subAreasPorLab`,
-  // cambiaría de identidad cada vez que se cargan sub-áreas, y el efecto que
-  // siembra el formulario (que la usa) se volvería a ejecutar y repondría los
-  // datos originales de la orden, deshaciendo al instante lo que la persona
-  // acababa de elegir — p. ej. el laboratorio de un equipo volvía al de antes
-  // y se guardaba sin cambios.
-  const subAreasPedidas = useRef<Set<number>>(new Set());
-
-  const cargarSubAreas = useCallback(async (laboratorioId: number) => {
-    if (subAreasPedidas.current.has(laboratorioId)) return;
-    subAreasPedidas.current.add(laboratorioId);
-    try {
-      const res = await api.get(`/laboratorios/${laboratorioId}/sub-areas`);
-      setSubAreasPorLab((prev) => ({ ...prev, [laboratorioId]: res.data }));
-    } catch {
-      // Sin sub-áreas para elegir; el equipo sigue asignado al laboratorio.
-      // Se permite reintentar la próxima vez que se elija ese laboratorio.
-      subAreasPedidas.current.delete(laboratorioId);
-    }
-  }, []);
-
   // ── Catálogos: se cargan al abrir el modal ──────────────────────────
   useEffect(() => {
     if (!orden) return;
     let activo = true;
-    Promise.all([
-      api.get('/clientes-institucionales'),
-      api.get('/laboratorios'),
-    ])
-      .then(([resClientes, resLabs]) => {
+    api
+      .get('/clientes-institucionales')
+      .then((resClientes) => {
         if (!activo) return;
         setClientes(resClientes.data);
-        setLaboratorios(resLabs.data);
       })
       .catch(async (err: unknown) => {
         if (!activo) return;
@@ -193,7 +144,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
         await alert({
           message:
             apiErr?.response?.data?.message ||
-            'No se pudieron cargar los catálogos de clientes/laboratorios.',
+            'No se pudo cargar el catálogo de clientes.',
         });
       });
     return () => {
@@ -259,9 +210,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       accesorios: eq.accesorios ?? '',
       requerimientos_calibracion: eq.requerimientos_calibracion ?? '',
       tipo_requerimiento: eq.tipo_requerimiento ?? '',
-      laboratorio_id: eq.laboratorio_id ? String(eq.laboratorio_id) : '',
-      sub_area_id: eq.sub_area_id ? String(eq.sub_area_id) : '',
-      fecha_ingreso_laboratorio: toDateInput(eq.fecha_ingreso_laboratorio),
+      laboratorio_nombre: eq.laboratorio?.nombre,
       fotos: eq.fotos ?? [],
       uid: String(eq.id),
       proforma_item: eq.proforma_item ?? null,
@@ -270,13 +219,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
     setEquiposEliminados([]);
     setErrors({});
 
-    // Precargar sub-áreas de los laboratorios ya asignados
-    for (const eq of ordenEquipos) {
-      if (eq.laboratorio_id && eq.sub_area_id) {
-        cargarSubAreas(eq.laboratorio_id);
-      }
-    }
-  }, [orden, cargarSubAreas]);
+  }, [orden]);
 
   // RF-01: a una orden solo se le agregan equipos cotizados en su proforma.
   const [pendientes, setPendientes] = useState<(PendientesProforma & { id: string }) | null>(null);
@@ -307,7 +250,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           ).length
         : 0;
     const agregados = equipos.filter(
-      (e) => !e.id && !e.equipo_principal_id && e.proforma_item === i.orden,
+      (e) => !e.id && e.proforma_item === i.orden,
     ).length;
     return i.pendiente + liberados - agregados;
   };
@@ -329,11 +272,8 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           equiposEliminados.length > 0 ? equiposEliminados : undefined,
         equipos: equipos.map((eq) => ({
           id: eq.id ?? undefined,
-          // Solo una fila NUEVA lleva el enlace a su equipo principal.
-          equipo_principal_id:
-            !eq.id && eq.equipo_principal_id ? eq.equipo_principal_id : undefined,
           proforma_item:
-            !eq.id && !eq.equipo_principal_id ? (eq.proforma_item ?? undefined) : undefined,
+            !eq.id ? (eq.proforma_item ?? undefined) : undefined,
           equipo_descripcion: eq.equipo_descripcion.trim(),
           marca: eq.marca.trim() || undefined,
           modelo: eq.modelo.trim() || undefined,
@@ -343,10 +283,6 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           requerimientos_calibracion:
             eq.requerimientos_calibracion.trim() || undefined,
           tipo_requerimiento: eq.tipo_requerimiento || null,
-          laboratorio_id: Number(eq.laboratorio_id),
-          sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : null,
-          fecha_ingreso_laboratorio:
-            eq.fecha_ingreso_laboratorio || undefined,
           foto_ids: eq.equipo_principal_id ? undefined : eq.fotos.map((f) => f.id),
         })),
       }, { motivo });
@@ -376,15 +312,6 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
     field: keyof EquipoEdit,
     value: string,
   ) => {
-    if (field === 'laboratorio_id') {
-      setEquipos((prev) =>
-        prev.map((eq, i) =>
-          i === index ? { ...eq, laboratorio_id: value, sub_area_id: '' } : eq,
-        ),
-      );
-      if (value) cargarSubAreas(Number(value));
-      return;
-    }
     setEquipos((prev) => {
       const origen = prev[index];
       return prev.map((eq, i) => {
@@ -408,45 +335,13 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
 
   const addEquipo = () => setEquipos((prev) => [...prev, nuevoEquipoVacio()]);
 
-  // "Calibrar este mismo equipo en otro laboratorio": agrega una fila nueva
-  // enlazada a la fila ya guardada, para elegir allí el otro laboratorio.
-  const addOtroLaboratorio = (index: number) => {
-    setEquipos((prev) => {
-      const principal = prev[index];
-      if (!principal?.id || principal.equipo_principal_id) return prev;
-      const copia: EquipoEdit = {
-        ...nuevoEquipoVacio(),
-        equipo_principal_id: principal.id,
-        equipo_descripcion: principal.equipo_descripcion,
-        marca: principal.marca,
-        modelo: principal.modelo,
-        codigo_serie: principal.codigo_serie,
-        codigo_cmee: principal.codigo_cmee,
-        accesorios: principal.accesorios,
-      };
-      // Se coloca justo después de la última fila del mismo equipo.
-      let ultimo = index;
-      prev.forEach((eq, i) => {
-        if (eq.equipo_principal_id === principal.id) ultimo = i;
-      });
-      return [...prev.slice(0, ultimo + 1), copia, ...prev.slice(ultimo + 1)];
-    });
-  };
-
   const removeEquipo = (index: number) => {
     const quitado = equipos[index];
     // Solo los equipos ya guardados (con id) hay que eliminarlos en el backend.
     if (quitado?.id) {
       setEquiposEliminados((prev) => [...prev, quitado.id as number]);
     }
-    setEquipos((prev) =>
-      prev.filter(
-        (eq, i) =>
-          i !== index &&
-          // Las filas nuevas enlazadas al equipo que se quita se quitan con él.
-          !(quitado?.id && !eq.id && eq.equipo_principal_id === quitado.id),
-      ),
-    );
+    setEquipos((prev) => prev.filter((_, i) => i !== index));
   };
 
   // ── Validación ──────────────────────────────────────────────────────
@@ -463,23 +358,6 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       // Solo a los equipos nuevos; los antiguos pueden no tener fotos.
       if (!eq.id && !eq.equipo_principal_id && eq.fotos.length < minimoFotos)
         errs[`equipos.${i}.fotos`] = `Agregue al menos ${minimoFotos} foto(s)`;
-      if (!eq.laboratorio_id)
-        errs[`equipos.${i}.laboratorio_id`] = 'Seleccione un laboratorio';
-      else {
-        // Un mismo equipo no puede repetir laboratorio entre sus filas.
-        const grupo = eq.equipo_principal_id ?? eq.id;
-        const repetido =
-          grupo != null &&
-          equipos.some(
-            (otro, j) =>
-              j < i &&
-              (otro.equipo_principal_id ?? otro.id) === grupo &&
-              otro.laboratorio_id === eq.laboratorio_id,
-          );
-        if (repetido)
-          errs[`equipos.${i}.laboratorio_id`] =
-            'Este equipo ya se calibra en ese laboratorio';
-      }
     });
 
     if (cedulaErronea(ingreso.firma_cliente_ci) || cedulaErronea(ingreso.firma_cmee_ci))
@@ -715,8 +593,6 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                       <th className="px-3 py-3 min-w-[120px]">Serie</th>
                       <th className="px-3 py-3 min-w-[150px]">Accesorios</th>
                       <th className="px-3 py-3 min-w-[150px]">Req. Calibración</th>
-                      <th className="px-3 py-3 min-w-[180px]">Laboratorio Destino</th>
-                      <th className="px-3 py-3 min-w-[150px]">Fecha Ingreso Lab</th>
                       <th className="px-3 py-3 min-w-[60px] text-center">Acción</th>
                     </tr>
                   </thead>
@@ -752,6 +628,11 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                           {errors[`equipos.${i}.equipo_descripcion`] && (
                             <p className="mt-1 text-xs text-destructive">
                               {errors[`equipos.${i}.equipo_descripcion`]}
+                            </p>
+                          )}
+                          {eq.id && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Laboratorio: {eq.laboratorio_nombre ?? 'Por asignar'}
                             </p>
                           )}
                           {eq.equipo_principal_id && (
@@ -835,73 +716,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                             className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
                         </td>
-                        <td className="px-3 py-2.5 align-top">
-                          <select
-                            value={eq.laboratorio_id}
-                            onChange={(e) =>
-                              handleEquipoChange(i, 'laboratorio_id', e.target.value)
-                            }
-                            className={inputClass(`equipos.${i}.laboratorio_id`)}
-                          >
-                            <option value="">Seleccione…</option>
-                            {laboratorios.map((l) => (
-                              <option key={l.id} value={l.id}>
-                                {l.nombre}
-                              </option>
-                            ))}
-                          </select>
-                          {errors[`equipos.${i}.laboratorio_id`] && (
-                            <p className="mt-1 text-xs text-destructive">
-                              {errors[`equipos.${i}.laboratorio_id`]}
-                            </p>
-                          )}
-                          {(() => {
-                            const opciones = eq.laboratorio_id
-                              ? subAreasPorLab[Number(eq.laboratorio_id)]
-                              : undefined;
-                            if (!opciones || opciones.length < 2) return null;
-                            return (
-                              <select
-                                value={eq.sub_area_id}
-                                onChange={(e) =>
-                                  handleEquipoChange(i, 'sub_area_id', e.target.value)
-                                }
-                                className="mt-1.5 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                <option value="">Sub-área: sin especificar</option>
-                                {opciones.map((d) => (
-                                  <option key={d.id} value={d.id}>
-                                    {d.nombre}
-                                  </option>
-                                ))}
-                              </select>
-                            );
-                          })()}
-                        </td>
-                        <td className="px-3 py-2.5 align-top">
-                          <CampoFecha
-                            value={eq.fecha_ingreso_laboratorio}
-                            onChange={(e) =>
-                              handleEquipoChange(
-                                i,
-                                'fecha_ingreso_laboratorio',
-                                e.target.value,
-                              )
-                            }
-                            className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </td>
                         <td className="px-3 py-2.5 text-center align-top">
-                          {eq.id && !eq.equipo_principal_id && (
-                            <button
-                              type="button"
-                              onClick={() => addOtroLaboratorio(i)}
-                              className="mb-1 inline-flex items-center justify-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-sky-100 hover:text-sky-700"
-                              title="Calibrar este mismo equipo en otro laboratorio"
-                            >
-                              <Split className="h-5 w-5" />
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => removeEquipo(i)}

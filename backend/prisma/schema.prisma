@@ -999,8 +999,9 @@ model EquipoRecepcion {
   tipo_requerimiento         TipoRequerimientoCalibracion?
 
   // A qué laboratorio se deriva (puede diferir por equipo dentro de la misma orden)
-  laboratorio_id Int
-  laboratorio    Laboratorio @relation(fields: [laboratorio_id], references: [id])
+  /// Vacío hasta que el Jefe de Departamento Técnico lo asigna (RF-24).
+  laboratorio_id Int?
+  laboratorio    Laboratorio? @relation(fields: [laboratorio_id], references: [id], onDelete: Restrict)
 
   // Sub-área interna del laboratorio (ej. laboratorios que internamente se
   // dividen en más de una sección, cada una con su propio encargado, aunque

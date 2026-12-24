@@ -21,6 +21,7 @@ import { RecepcionEquiposService, parseVista } from './recepcion-equipos.service
 import { CreateOrdenTrabajoDto } from './dto/create-orden-trabajo.dto';
 import { UpdateOrdenTrabajoDto } from './dto/update-orden-trabajo.dto';
 import { AsignarTecnicoDto } from './dto/asignar-tecnico.dto';
+import { AsignarLaboratorioDto } from './dto/asignar-laboratorio.dto';
 import { TransicionEstadoDto } from './dto/transicion-estado.dto';
 import { EntregarOrdenDto } from './dto/entregar-orden.dto';
 import { CambiarFaseAdminDto } from './dto/cambiar-fase-admin.dto';
@@ -109,6 +110,18 @@ export class RecepcionEquiposController {
   @RequireAccess('Recepcion Equipos', 4)
   update(@Param('id') id: string, @Body() updateDto: UpdateOrdenTrabajoDto) {
     return this.recepcionService.update(+id, updateDto);
+  }
+
+  // Nivel 3 basta: el servicio comprueba que sea el Jefe de Departamento Técnico.
+  @Patch(':id/laboratorio')
+  @SinMotivo()
+  @RequireAccess('Recepcion Equipos', 3)
+  asignarLaboratorio(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AsignarLaboratorioDto,
+    @Req() req: any,
+  ) {
+    return this.recepcionService.asignarLaboratorio(id, dto, req.user);
   }
 
   @Patch(':id/asignar-tecnico')

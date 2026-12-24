@@ -5,7 +5,7 @@ import { NotificacionesService } from '../../notificaciones/notificaciones.servi
 export interface EquipoParaNotificar {
   id: number;
   equipo_descripcion: string;
-  laboratorio_id: number;
+  laboratorio_id: number | null;
   tecnico_id: number | null;
 }
 
@@ -98,7 +98,7 @@ export async function resolverDestinatarios(
           ? { NOT: { puesto: { nombre: { contains: excluir, mode: 'insensitive' } } } }
           : {}),
         ...(alcanceLaboratorio
-          ? { departamento: { laboratorio_id: equipo.laboratorio_id } }
+          ? { departamento: { laboratorio_id: equipo.laboratorio_id ?? -1 } }
           : {}),
       },
       select: { persona_id: true },

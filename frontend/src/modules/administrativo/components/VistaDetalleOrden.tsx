@@ -433,7 +433,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                         {eq.requerimientos_calibracion || '—'}
                       </td>
                       <td className="px-2 py-1 border-r border-slate-200 align-top">
-                        {eq.laboratorio?.nombre || '—'}
+                        {eq.laboratorio?.nombre || 'Por asignar'}
                       </td>
                       <td className="px-2 py-1 border-r border-slate-200 align-top text-xs whitespace-nowrap">
                         {formatDate(eq.fecha_ingreso_laboratorio)}

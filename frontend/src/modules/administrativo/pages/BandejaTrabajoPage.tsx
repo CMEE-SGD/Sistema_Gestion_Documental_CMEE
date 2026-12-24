@@ -45,6 +45,8 @@ import EntregaComprobanteModal from '../components/EntregaComprobanteModal';
 import FirmarDigitalModal from '../components/FirmarDigitalModal';
 import CambiarFaseModal from '../components/CambiarFaseModal';
 import FormOrdenTrabajo from '../components/FormOrdenTrabajo';
+import AsignarLaboratorioModal, { type EquipoPorAsignar } from '../components/AsignarLaboratorioModal';
+import { esJefeDepartamentoTecnico } from '../components/jefeTecnico';
 import EditarOrdenModal from '../components/EditarOrdenModal';
 import VistaDetalleEquipo from '../components/VistaDetalleEquipo';
 import { type OrdenTrabajoDetalle, otrosLaboratorios } from '../components/VistaDetalleOrden';
@@ -178,7 +180,8 @@ function getPermissions(puesto: string): {
 
   const canCreate = n.includes('responsable servicio al cliente');
   const canAssign = n.includes('observador');
-  const canExecute = n.includes('tecnico') && !n.includes('observador');
+  // "Jefe de Departamento Técnico" contiene "tecnico" pero no es el técnico.
+  const canExecute = n.includes('tecnico') && !n.includes('observador') && !n.includes('jefe');
 
   return { canCreate, canAssign, canExecute };
 }
@@ -673,6 +676,8 @@ export default function BandejaTrabajoPage() {
   const esJefe = nPuesto.includes('jefe') && !nPuesto.includes('calidad');
   const esDirector = nPuesto.includes('director');
   const esRSEC = nPuesto.includes('responsable servicio al cliente');
+  const esJefeTecnico = esJefeDepartamentoTecnico(user);
+  const [porAsignar, setPorAsignar] = useState<EquipoPorAsignar | null>(null);
 
   const { data: recepciones, isLoading, error } = useBandejaData();
   const { data: resumen } = useBandejaResumen();
@@ -1118,7 +1123,7 @@ export default function BandejaTrabajoPage() {
                 </TH>
                 <TH>Técnico</TH>
                 <TH>Observaciones</TH>
-                {(canAssign || canExecute) && (
+                {(canAssign || canExecute || esJefeTecnico) && (
                   <TH className="text-center">Acción</TH>
                 )}
               </tr>
@@ -1127,7 +1132,7 @@ export default function BandejaTrabajoPage() {
               {isLoading ? (
                 <TableSkeleton
                   cols={
-                    canAssign || canExecute ? 9 : 8
+                    canAssign || canExecute || esJefeTecnico ? 9 : 8
                   }
                 />
               ) : recepcionesFiltradas.length > 0 ? (
@@ -1187,7 +1192,13 @@ export default function BandejaTrabajoPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-center">
-                      <StatusBadge estado={req.estado} />
+                      {!req.laboratorio && req.estado === 'EN_ESPERA' ? (
+                        <span className="inline-block rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                          Por asignar
+                        </span>
+                      ) : (
+                        <StatusBadge estado={req.estado} />
+                      )}
                       {req.observacion && (
                         <button
                           type="button"
@@ -1228,7 +1239,7 @@ export default function BandejaTrabajoPage() {
                         </span>
                       )}
                     </td>
-                    {(canAssign || canExecute || esObservador || esJefe || esDirector || esRSEC || esAdministrador || esReceptorDeOrden(req.orden, user?.persona_id)) && (
+                    {(canAssign || canExecute || esJefeTecnico || esObservador || esJefe || esDirector || esRSEC || esAdministrador || esReceptorDeOrden(req.orden, user?.persona_id)) && (
                       <td className="whitespace-nowrap px-6 py-4 text-center">
                         <div
                           className="flex items-center justify-center gap-2"
@@ -1310,8 +1321,29 @@ export default function BandejaTrabajoPage() {
                               </Button>
                             )}
 
+                          {/* Jefe de Departamento Técnico: asignar laboratorio (RF-24) */}
+                          {esJefeTecnico && req.estado === 'EN_ESPERA' && !req.tecnico && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                const eq = req.orden.equipos.find((e) => e.id === req.id);
+                                setPorAsignar({
+                                  id: req.id,
+                                  descripcion: req.equipo_descripcion,
+                                  detalle: [eq?.marca, eq?.modelo, eq?.codigo_serie].filter(Boolean).join(' · '),
+                                  requerimientos: eq?.requerimientos_calibracion ?? '',
+                                  laboratorioId: req.laboratorio?.id ?? null,
+                                });
+                              }}
+                              title={req.laboratorio ? 'Cambiar laboratorio' : 'Asignar laboratorio'}
+                            >
+                              <FlaskConical className="h-4 w-4" />
+                            </Button>
+                          )}
+
                           {/* EN_ESPERA: Asignar técnico */}
-                          {canAssign && req.estado === 'EN_ESPERA' && !req.tecnico && (
+                          {canAssign && req.laboratorio && req.estado === 'EN_ESPERA' && !req.tecnico && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -1573,6 +1605,8 @@ export default function BandejaTrabajoPage() {
           onClose={() => setDetalleEquipo(null)}
         />
       )}
+
+      <AsignarLaboratorioModal equipo={porAsignar} onClose={() => setPorAsignar(null)} />
 
       <AsignarTecnicoModal
         open={asignacionTecnico !== null}

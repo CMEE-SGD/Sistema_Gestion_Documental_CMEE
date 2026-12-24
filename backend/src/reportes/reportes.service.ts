@@ -113,7 +113,7 @@ export class ReportesService {
         return {
           equipo_id: e.id,
           equipo: e.equipo_descripcion,
-          laboratorio: e.laboratorio.nombre,
+          laboratorio: e.laboratorio?.nombre ?? 'Por asignar',
           cliente: e.orden_trabajo.cliente.nombre,
           orden_trabajo_fisica: e.orden_trabajo.orden_trabajo_fisica,
           numero_certificado: formatearNumeroCertificado(
@@ -154,7 +154,7 @@ export class ReportesService {
     return equipos.map((e) => ({
       equipo_id: e.id,
       equipo: e.equipo_descripcion,
-      laboratorio: e.laboratorio.nombre,
+      laboratorio: e.laboratorio?.nombre ?? 'Por asignar',
       cliente: e.orden_trabajo.cliente.nombre,
       orden_trabajo_fisica: e.orden_trabajo.orden_trabajo_fisica,
       estado: e.estado,
@@ -204,7 +204,7 @@ export class ReportesService {
       return {
         equipo_id: e.id,
         equipo: e.equipo_descripcion,
-        laboratorio: e.laboratorio.nombre,
+        laboratorio: e.laboratorio?.nombre ?? 'Por asignar',
         cliente: e.orden_trabajo.cliente.nombre,
         orden_trabajo_fisica: e.orden_trabajo.orden_trabajo_fisica,
         estado_actual: e.estado,
@@ -260,7 +260,7 @@ export class ReportesService {
 
       if (!porLaboratorio.has(e.laboratorio_id)) {
         porLaboratorio.set(e.laboratorio_id, {
-          nombre: e.laboratorio.nombre,
+          nombre: e.laboratorio?.nombre ?? 'Por asignar',
           dias: [],
         });
       }

@@ -143,7 +143,8 @@ export class CertificadosService {
         .replace(/[\u0300-\u036f]/g, '');
 
       const esObservador = n.includes('observador');
-      const esTecnico = n.includes('tecnico') && !n.includes('observador');
+      const esTecnico =
+        n.includes('tecnico') && !n.includes('observador') && !n.includes('jefe');
 
       if (esObservador && equipo.laboratorio_id !== labId) {
         throw new ForbiddenException(
@@ -281,7 +282,8 @@ export class CertificadosService {
       })
       .join('');
 
-    const esTecnico = n.includes('tecnico') && !n.includes('observador');
+    const esTecnico =
+      n.includes('tecnico') && !n.includes('observador') && !n.includes('jefe');
     // Excluye "calidad" — "Jefe Departamento Gestión de la Calidad" también
     // contiene "jefe" y no debe colar como Jefe de Laboratorio.
     const esJefe = n.includes('jefe') && !n.includes('calidad');
@@ -562,7 +564,8 @@ export class CertificadosService {
     });
     const equipo = certificado?.equipo_recepcion;
     const n = this.normalizar(user.puesto ?? '');
-    const esTecnico = n.includes('tecnico') && !n.includes('observador');
+    const esTecnico =
+      n.includes('tecnico') && !n.includes('observador') && !n.includes('jefe');
     const esJefe = n.includes('jefe') && !n.includes('calidad');
     const esDirector = n.includes('director');
     const leTocaFirmar =
