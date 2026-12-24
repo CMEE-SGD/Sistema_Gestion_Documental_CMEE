@@ -21,6 +21,7 @@ import {
   type NotaEntregaPdfDatos,
 } from '../../../shared/utils/notaEntregaPdf';
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
+import AvisoDatosCliente from '../../../shared/components/atoms/AvisoDatosCliente';
 
 interface ComprobanteActual {
   ruta?: string | null;
@@ -337,6 +338,8 @@ export default function EntregaComprobanteModal({
                     </div>
                   )}
                 </div>
+
+                <AvisoDatosCliente faltan={notaInfo?.datos_faltantes ?? []} />
 
                 {clienteMilitar ? (
                   <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700">

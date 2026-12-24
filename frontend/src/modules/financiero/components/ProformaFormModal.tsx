@@ -9,6 +9,8 @@ import ClienteFormModal, {
 } from '../../administrativo/components/ClienteFormModal';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { montoEnLetras } from '../../../shared/utils/montoEnLetras';
+import AvisoDatosCliente from '../../../shared/components/atoms/AvisoDatosCliente';
+import { datosFaltantes } from '../../../shared/utils/datosCliente';
 import type { ItemProforma } from '../../../shared/utils/proformaPdf';
 import { fmtMoneda, inputCls, labelCls } from '../pages/financieroUtils';
 
@@ -190,6 +192,9 @@ export default function ProformaFormModal({
       ? [...clientes, recienCreado]
       : clientes;
 
+  // La ficha guardada, no lo que se escriba solo para esta proforma.
+  const fichaElegida = opciones.find((c) => c.id === clienteId);
+
   // Al elegir el cliente se copian sus datos; se pueden corregir solo para
   // esta proforma sin tocar la ficha del cliente.
   const elegirCliente = (c: ClienteProforma | undefined) => {
@@ -338,6 +343,9 @@ export default function ProformaFormModal({
                     </option>
                   ))}
                 </select>
+                <AvisoDatosCliente
+                  faltan={fichaElegida ? datosFaltantes(fichaElegida) : []}
+                />
               </div>
               {campo('telefono', 'Teléfono *', { maxLength: 50 })}
               {campo('representante', 'Representante *', { maxLength: 150 })}

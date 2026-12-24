@@ -1,4 +1,5 @@
 import { repartirComprobante } from '../facturacion/repartir-comprobante';
+import { datosFaltantes } from '../common/helpers/datos-cliente';
 import {
   Injectable,
   BadRequestException,
@@ -489,13 +490,7 @@ export class RecepcionEquiposService {
     if (!cliente) {
       throw new BadRequestException('El cliente seleccionado no existe.');
     }
-    const faltan = [
-      !cliente.ruc?.trim() && 'RUC o cédula',
-      !cliente.email?.trim() && 'correo electrónico',
-      !cliente.direccion?.trim() && 'dirección',
-      !cliente.telefono?.trim() && 'teléfono',
-      !cliente.representante?.trim() && 'representante',
-    ].filter(Boolean);
+    const faltan = datosFaltantes(cliente);
     if (faltan.length > 0) {
       throw new BadRequestException(
         `El cliente "${cliente.nombre}" tiene datos incompletos: falta ${faltan.join(', ')}. Complételos en Administrativo → Clientes antes de crear la orden.`,
@@ -1925,7 +1920,7 @@ export class RecepcionEquiposService {
         orden_trabajo_fisica: true,
         recibe_responsable_id: true,
         cliente: {
-          select: { nombre: true, representante: true, direccion: true, telefono: true },
+          select: { nombre: true, representante: true, direccion: true, telefono: true, ruc: true, email: true },
         },
         equipos: {
           orderBy: { id: 'asc' },
@@ -2054,6 +2049,8 @@ export class RecepcionEquiposService {
       entregada,
       // Plazo del crédito aprobado, si lo hay: habilita "Pago pendiente".
       credito_aprobado: orden.solicitudes_credito[0]?.plazo_dias ?? null,
+      // RF-14: solo para avisar antes de entregar; no impide la entrega.
+      datos_faltantes: orden.cliente ? datosFaltantes(orden.cliente) : [],
       puede_editar:
         !entregada && this.puedeGestionarEntrega(user, orden.recibe_responsable_id),
       nota,

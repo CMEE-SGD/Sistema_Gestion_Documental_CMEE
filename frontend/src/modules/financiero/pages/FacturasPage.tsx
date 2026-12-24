@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import AvisoDatosCliente from '../../../shared/components/atoms/AvisoDatosCliente';
+import { datosFaltantes } from '../../../shared/utils/datosCliente';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import { esUsuarioAdministrador } from '../../../shared/utils/auth';
 import {
@@ -45,6 +47,16 @@ export interface ClienteOption {
   id: number;
   nombre: string;
   ruc?: string | null;
+  email?: string | null;
+  direccion?: string | null;
+  telefono?: string | null;
+  representante?: string | null;
+}
+
+/** RF-14: datos que le faltan a la ficha del cliente elegido. */
+function faltantesDe(clientes: ClienteOption[], id: number | '') {
+  const cliente = clientes.find((c) => c.id === id);
+  return cliente ? datosFaltantes(cliente) : [];
 }
 
 export interface FacturaResumen {
@@ -847,6 +859,7 @@ function ModalImportarXml({
               </option>
             ))}
           </select>
+          <AvisoDatosCliente faltan={faltantesDe(clientes, clienteId)} />
         </div>
         <div>
           <label className={labelCls}>Plazo de crédito (días)</label>
@@ -1101,6 +1114,7 @@ function ModalFacturaManual({
                 </option>
               ))}
             </select>
+            <AvisoDatosCliente faltan={faltantesDe(clientes, clienteId)} />
           </div>
           <div>
             <label className={labelCls}>Fecha de emisión</label>

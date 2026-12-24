@@ -54,6 +54,8 @@ interface RespuestaNota {
   puede_editar: boolean;
   /** Plazo en días del crédito que aprobó el Director; null si no hay. */
   credito_aprobado: number | null;
+  /** Datos que le faltan a la ficha del cliente (RF-14). */
+  datos_faltantes: string[];
   nota: (NotaEntregaForm & { id: number }) | null;
   sugerencia: NotaEntregaForm;
 }
