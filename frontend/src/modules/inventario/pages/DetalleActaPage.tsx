@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, FileText, Loader2, PenLine } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, FileText, Loader2, PenLine, Trash2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
@@ -77,6 +77,24 @@ export default function DetalleActaPage() {
     }
   };
 
+  const eliminar = async () => {
+    const motivo = await pedirMotivo({
+      title: 'Eliminar acta',
+      message: `El acta ${acta.codigo} se eliminará de forma permanente, junto con sus firmas.`,
+      confirmLabel: 'Eliminar',
+    });
+    if (!motivo) return;
+    try {
+      await api.delete(`/inventario/actas/${acta.id}`, { motivo });
+      toast({ message: 'Acta eliminada.' });
+      void queryClient.invalidateQueries({ queryKey: ['inventario-actas'] });
+      navigate('/inventario/actas');
+    } catch (err: unknown) {
+      const m = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      await alert({ message: m || 'No se pudo eliminar el acta.' });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <button type="button" onClick={() => navigate('/inventario/actas')} className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-800">
@@ -94,6 +112,9 @@ export default function DetalleActaPage() {
           )}
           {pendiente && puedeAnular && (
             <button type="button" onClick={anular} className={btnSecundarioCls}><Ban className="h-4 w-4" /> Anular</button>
+          )}
+          {acta.estado !== 'ENTREGADA' && puedeAnular && (
+            <button type="button" onClick={eliminar} className={btnSecundarioCls}><Trash2 className="h-4 w-4" /> Eliminar</button>
           )}
           {pendiente && puedeAnular && !miPaso && (
             <EnlaceFirmaBoton key={acta.estado} url={`/inventario/actas/${acta.id}/enlace`} codigo={acta.codigo} />

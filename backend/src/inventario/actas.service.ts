@@ -308,4 +308,20 @@ export class ActasService {
     }
     return this.findOne(id);
   }
+
+  /**
+   * Elimina un acta que no llegó a entregarse: no descontó stock, así que no
+   * hay nada que revertir. Una acta ENTREGADA es el respaldo de una salida de
+   * inventario y se conserva.
+   */
+  async eliminar(id: number) {
+    const acta = await this.prisma.actaEntrega.findUnique({ where: { id }, select: { id: true, codigo: true, estado: true } });
+    if (!acta) throw new NotFoundException('Acta no encontrada');
+    if (acta.estado === 'ENTREGADA') {
+      throw new BadRequestException('Un acta entregada no se puede eliminar: respalda una salida de inventario.');
+    }
+    // Detalles, firmas y enlaces se eliminan en cascada.
+    await this.prisma.actaEntrega.delete({ where: { id } });
+    return { eliminada: true, codigo: acta.codigo };
+  }
 }
