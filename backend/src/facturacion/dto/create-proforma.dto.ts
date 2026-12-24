@@ -2,6 +2,12 @@ export interface ProformaItemDto {
   cantidad: number;
   descripcion: string;
   precio_unitario: number;
+  marca: string;
+  modelo: string;
+  rango: string;
+  /** Se omite cuando se marcan los puntos por defecto. */
+  puntos_calibracion?: string;
+  puntos_por_defecto?: boolean;
 }
 
 /**

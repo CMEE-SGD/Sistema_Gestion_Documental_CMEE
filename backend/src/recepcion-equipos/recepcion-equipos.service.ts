@@ -1764,6 +1764,20 @@ export class RecepcionEquiposService {
           'Para entregar con pago pendiente ingrese el monto sin IVA de la orden.',
         );
       }
+      // RF-10: sin comprobante, el certificado solo sale con un crédito que el
+      // Director haya aprobado para esta orden.
+      if (
+        condicion === 'CREDITO' &&
+        !(await this.prisma.solicitudCredito.findFirst({
+          where: { orden_id: ordenId, estado: 'APROBADA' },
+          select: { id: true },
+        }))
+      ) {
+        throw new BadRequestException(
+          'Para entregar con pago pendiente la orden necesita un crédito aprobado por el Director. ' +
+            'Pida a Financiero que lo solicite en Gestión Financiera → Créditos.',
+        );
+      }
       // La nota de entrega (formato AC1.2.F2-1) es obligatoria: se llena en el
       // aplicativo y se imprime para la firma del cliente.
       const nota = await this.prisma.notaEntregaOrden.findUnique({
@@ -1931,6 +1945,12 @@ export class RecepcionEquiposService {
         },
         facturas: { select: { numero: true }, orderBy: { id: 'asc' } },
         nota_entrega: { include: { equipos: { orderBy: { orden: 'asc' } } } },
+        solicitudes_credito: {
+          where: { estado: 'APROBADA' },
+          orderBy: { plazo_dias: 'desc' },
+          take: 1,
+          select: { plazo_dias: true },
+        },
       },
     });
     if (!orden) {
@@ -2032,6 +2052,8 @@ export class RecepcionEquiposService {
     return {
       orden_trabajo_fisica: orden.orden_trabajo_fisica,
       entregada,
+      // Plazo del crédito aprobado, si lo hay: habilita "Pago pendiente".
+      credito_aprobado: orden.solicitudes_credito[0]?.plazo_dias ?? null,
       puede_editar:
         !entregada && this.puedeGestionarEntrega(user, orden.recibe_responsable_id),
       nota,

@@ -77,9 +77,6 @@ export default function EntregaComprobanteModal({
   const montoSinIvaValido = Number(montoSinIva) > 0;
   const pideComprobante = !clienteMilitar && condicion === 'CONTADO';
   const pideMontoSinIva = !clienteMilitar && condicion === 'CREDITO';
-  const faltaPago =
-    (pideComprobante && ((!file && !tieneComprobante) || !montoValido)) ||
-    (pideMontoSinIva && !montoSinIvaValido);
 
   // Nota de entrega (formato AC1.2.F2-1): obligatoria para entregar. Se llena
   // en una ventana aparte y se imprime para la firma del cliente.
@@ -89,6 +86,11 @@ export default function EntregaComprobanteModal({
     isOpen && accion === 'APROBAR',
   );
   const notaGuardada = !!notaInfo?.nota;
+  // "Pago pendiente" solo se puede usar con un crédito aprobado por el Director.
+  const creditoAprobado = notaInfo?.credito_aprobado ?? null;
+  const faltaPago =
+    (pideComprobante && ((!file && !tieneComprobante) || !montoValido)) ||
+    (pideMontoSinIva && (!montoSinIvaValido || !creditoAprobado));
 
   const imprimirNota = async () => {
     if (!notaInfo?.nota) return;
@@ -372,6 +374,17 @@ export default function EntregaComprobanteModal({
 
                 {condicion === 'CREDITO' ? (
                   <div>
+                    {!cargandoNota &&
+                      (creditoAprobado ? (
+                        <p className="mb-3 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                          Crédito a {creditoAprobado} días aprobado por el Director.
+                        </p>
+                      ) : (
+                        <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                          Esta orden no tiene un crédito aprobado por el Director. Pida a
+                          Financiero que lo solicite en Gestión Financiera → Créditos.
+                        </p>
+                      ))}
                     <label
                       htmlFor="monto-sin-iva"
                       className="mb-1.5 block text-sm font-medium text-foreground"

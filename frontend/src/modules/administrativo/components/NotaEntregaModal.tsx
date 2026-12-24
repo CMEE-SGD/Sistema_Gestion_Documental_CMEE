@@ -52,6 +52,8 @@ interface RespuestaNota {
   orden_trabajo_fisica: string;
   entregada: boolean;
   puede_editar: boolean;
+  /** Plazo en días del crédito que aprobó el Director; null si no hay. */
+  credito_aprobado: number | null;
   nota: (NotaEntregaForm & { id: number }) | null;
   sugerencia: NotaEntregaForm;
 }

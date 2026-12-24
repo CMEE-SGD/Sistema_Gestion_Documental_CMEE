@@ -1786,6 +1786,13 @@ model ProformaItem {
   descripcion     String  @db.Text
   precio_unitario Decimal @db.Decimal(12, 4)
 
+  // Detalle del equipo (RF-13). Nulos en las proformas anteriores.
+  marca              String? @db.VarChar(100)
+  modelo             String? @db.VarChar(100)
+  rango              String? @db.VarChar(150)
+  puntos_calibracion String? @db.Text
+  puntos_por_defecto Boolean @default(false)
+
   @@index([proforma_id])
   @@map("proforma_items")
 }

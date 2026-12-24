@@ -449,6 +449,21 @@ export class FacturacionService {
         'Agregue al menos un ítem con cantidad, descripción y valor unitario.',
       );
     }
+    // RF-13: cada línea identifica el equipo y qué puntos se le calibran.
+    const lleno = (v: unknown, max: number) =>
+      typeof v === 'string' && v.trim() !== '' && v.trim().length <= max;
+    const incompleto = items.findIndex(
+      (i) =>
+        !lleno(i.marca, 100) ||
+        !lleno(i.modelo, 100) ||
+        !lleno(i.rango, 150) ||
+        !(i.puntos_por_defecto === true || lleno(i.puntos_calibracion, 1000)),
+    );
+    if (incompleto >= 0) {
+      throw new BadRequestException(
+        `Ítem ${incompleto + 1}: ingrese marca, modelo, rango y puntos de calibración (o marque "puntos por defecto").`,
+      );
+    }
 
     const ivaPorcentaje = dto.iva_porcentaje ?? 15;
     if (!(ivaPorcentaje >= 0 && ivaPorcentaje <= 100)) {
@@ -466,6 +481,12 @@ export class FacturacionService {
         cantidad: i.cantidad,
         descripcion: i.descripcion.trim(),
         precio_unitario: i.precio_unitario,
+        marca: i.marca.trim(),
+        modelo: i.modelo.trim(),
+        rango: i.rango.trim(),
+        puntos_por_defecto: i.puntos_por_defecto === true,
+        puntos_calibracion:
+          i.puntos_por_defecto === true ? null : i.puntos_calibracion?.trim(),
       })),
       // null (y no undefined) para que al editar se puedan vaciar los opcionales.
       datos: {

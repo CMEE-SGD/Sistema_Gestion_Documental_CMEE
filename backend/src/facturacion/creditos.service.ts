@@ -1,6 +1,5 @@
-// Solicitudes de crédito a más de 30 días (RF-07, RF-08 y RF-09): se registran
-// con la solicitud escrita y la orden de compra del cliente, y solo el Director
-// las aprueba o rechaza.
+// Solicitudes de crédito (RF-07 a RF-10): se registran con la solicitud escrita
+// y la orden de compra del cliente, y solo el Director las aprueba o rechaza.
 import {
   BadRequestException,
   ForbiddenException,

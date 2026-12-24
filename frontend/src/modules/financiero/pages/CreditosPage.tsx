@@ -1,6 +1,5 @@
-// Créditos a más de 30 días (RF-07, RF-08 y RF-09): financiero registra la
-// solicitud con la carta del cliente y su orden de compra; solo el Director la
-// aprueba o rechaza.
+// Créditos (RF-07 a RF-10): financiero registra la solicitud con la carta del
+// cliente y su orden de compra; solo el Director la aprueba o rechaza.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, Send, X } from 'lucide-react';
@@ -70,7 +69,7 @@ export default function CreditosPage() {
   });
 
   const [ordenId, setOrdenId] = useState('');
-  const [plazo, setPlazo] = useState(60);
+  const [plazo, setPlazo] = useState(30);
   const [solicitud, setSolicitud] = useState<File | null>(null);
   const [ordenCompra, setOrdenCompra] = useState<File | null>(null);
   const [numeroOc, setNumeroOc] = useState('');
@@ -130,9 +129,10 @@ export default function CreditosPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Créditos a más de 30 días</h1>
+        <h1 className="text-xl font-bold">Créditos</h1>
         <p className="text-sm text-muted-foreground">
-          El plazo normal es de 30 días. Para 60, 90 o 120 se necesita la aprobación del Director.
+          La aprobación del Director se necesita para entregar un certificado con pago pendiente
+          y para facturar a más de 30 días.
         </p>
       </div>
 
@@ -154,7 +154,7 @@ export default function CreditosPage() {
             <div>
               <label className={labelCls} htmlFor="credito-plazo">Plazo solicitado *</label>
               <select id="credito-plazo" className={inputCls} value={plazo} onChange={(e) => setPlazo(Number(e.target.value))}>
-                {[60, 90, 120].map((p) => (
+                {[30, 60, 90, 120].map((p) => (
                   <option key={p} value={p}>{p} días</option>
                 ))}
               </select>

@@ -9,6 +9,7 @@ import ClienteFormModal, {
 } from '../../administrativo/components/ClienteFormModal';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 import { montoEnLetras } from '../../../shared/utils/montoEnLetras';
+import type { ItemProforma } from '../../../shared/utils/proformaPdf';
 import { fmtMoneda, inputCls, labelCls } from '../pages/financieroUtils';
 
 export interface ClienteProforma {
@@ -35,7 +36,7 @@ export interface NuevaProforma {
   observaciones: string;
   firma_servicio_cliente: string;
   firma_jefe_sec: string;
-  items: { cantidad: number; descripcion: string; precio_unitario: number }[];
+  items: ItemProforma[];
   archivo?: File;
 }
 
@@ -55,7 +56,7 @@ export interface ProformaEditable {
   firma_servicio_cliente: string | null;
   firma_jefe_sec: string | null;
   archivo_nombre: string | null;
-  items: { cantidad: number; descripcion: string; precio_unitario: number }[];
+  items: ItemProforma[];
   ordenes_trabajo: unknown[];
 }
 
@@ -63,8 +64,19 @@ interface ItemForm {
   clave: number;
   cantidad: string;
   descripcion: string;
+  marca: string;
+  modelo: string;
+  rango: string;
+  puntos: string;
+  porDefecto: boolean;
   precio: string;
 }
+
+const DATOS_EQUIPO = [
+  ['marca', 'Marca', 100],
+  ['modelo', 'Modelo', 100],
+  ['rango', 'Rango', 150],
+] as const;
 
 const DATOS_VACIOS = {
   representante: '',
@@ -75,7 +87,17 @@ const DATOS_VACIOS = {
   email: '',
 };
 
-const itemVacio = (clave: number): ItemForm => ({ clave, cantidad: '1', descripcion: '', precio: '' });
+const itemVacio = (clave: number): ItemForm => ({
+  clave,
+  cantidad: '1',
+  descripcion: '',
+  marca: '',
+  modelo: '',
+  rango: '',
+  puntos: '',
+  porDefecto: false,
+  precio: '',
+});
 
 const redondear = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -143,6 +165,11 @@ export default function ProformaFormModal({
           clave,
           cantidad: String(i.cantidad),
           descripcion: i.descripcion,
+          marca: i.marca ?? '',
+          modelo: i.modelo ?? '',
+          rango: i.rango ?? '',
+          puntos: i.puntos_calibracion ?? '',
+          porDefecto: i.puntos_por_defecto ?? false,
           precio: String(i.precio_unitario),
         }))
       : [itemVacio(0)],
@@ -209,6 +236,13 @@ export default function ProformaFormModal({
         i.precio === '' ||
         !(Number(i.precio) >= 0),
     ) && 'ítems completos',
+    items.some(
+      (i) =>
+        !i.marca.trim() ||
+        !i.modelo.trim() ||
+        !i.rango.trim() ||
+        (!i.porDefecto && !i.puntos.trim()),
+    ) && 'marca, modelo, rango y puntos de cada equipo',
     !(porcentaje >= 0 && porcentaje <= 100) && 'IVA entre 0 y 100',
   ].filter(Boolean) as string[];
 
@@ -350,12 +384,50 @@ export default function ProformaFormModal({
                             aria-label={`Descripción del ítem ${indice + 1}`}
                             rows={2}
                             className={`${inputCls} min-w-[16rem]`}
-                            placeholder="Equipo, rango, puntos de calibración, laboratorio o en sitio"
+                            placeholder="Equipo y trabajo (en laboratorio o en sitio)"
                             value={item.descripcion}
                             onChange={(e) =>
                               cambiarItem(item.clave, { descripcion: e.target.value })
                             }
                           />
+                          <div className="mt-1 grid gap-1 sm:grid-cols-3">
+                            {DATOS_EQUIPO.map(([dato, etiqueta, maximo]) => (
+                              <input
+                                key={dato}
+                                aria-label={`${etiqueta} del ítem ${indice + 1}`}
+                                placeholder={`${etiqueta} *`}
+                                maxLength={maximo}
+                                className={inputCls}
+                                value={item[dato]}
+                                onChange={(e) =>
+                                  cambiarItem(item.clave, { [dato]: e.target.value })
+                                }
+                              />
+                            ))}
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <input
+                              aria-label={`Puntos de calibración del ítem ${indice + 1}`}
+                              placeholder={
+                                item.porDefecto ? 'Puntos por defecto' : 'Puntos de calibración *'
+                              }
+                              maxLength={1000}
+                              disabled={item.porDefecto}
+                              className={`${inputCls} disabled:bg-slate-100`}
+                              value={item.porDefecto ? '' : item.puntos}
+                              onChange={(e) => cambiarItem(item.clave, { puntos: e.target.value })}
+                            />
+                            <label className="flex items-center gap-1 whitespace-nowrap text-xs">
+                              <input
+                                type="checkbox"
+                                checked={item.porDefecto}
+                                onChange={(e) =>
+                                  cambiarItem(item.clave, { porDefecto: e.target.checked })
+                                }
+                              />
+                              Por defecto
+                            </label>
+                          </div>
                         </td>
                         <td className="px-1 py-1">
                           <input
@@ -510,6 +582,11 @@ export default function ProformaFormModal({
                     items: items.map((i) => ({
                       cantidad: Number(i.cantidad),
                       descripcion: i.descripcion.trim(),
+                      marca: i.marca.trim(),
+                      modelo: i.modelo.trim(),
+                      rango: i.rango.trim(),
+                      puntos_calibracion: i.porDefecto ? undefined : i.puntos.trim(),
+                      puntos_por_defecto: i.porDefecto,
                       precio_unitario: Number(i.precio),
                     })),
                     archivo: archivo ?? undefined,

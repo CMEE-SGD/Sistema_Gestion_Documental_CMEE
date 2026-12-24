@@ -7,7 +7,8 @@ export class CrearSolicitudCreditoDto {
   orden_trabajo_id: number;
 
   @Type(() => Number)
-  @IsIn([60, 90, 120], { message: 'El plazo debe ser de 60, 90 o 120 días.' })
+  // 30 días también se solicita: hace falta para entregar con pago pendiente.
+  @IsIn([30, 60, 90, 120], { message: 'El plazo debe ser de 30, 60, 90 o 120 días.' })
   plazo_dias: number;
 
   @IsOptional()

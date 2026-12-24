@@ -29,7 +29,9 @@ import ProformaFormModal, {
 import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import {
+  detalleItem,
   generarProformaPdf,
+  type ItemProforma,
   type ProformaPdfDatos,
   type RolFirmaProforma,
 } from '../../../shared/utils/proformaPdf';
@@ -87,12 +89,7 @@ interface Proforma {
     certificado_titular: string;
     createdAt: string;
   }[];
-  items: {
-    id: number;
-    cantidad: number;
-    descripcion: string;
-    precio_unitario: number;
-  }[];
+  items: (ItemProforma & { id: number })[];
   ordenes_trabajo: { id: number; orden_trabajo_fisica: string }[];
 }
 
@@ -758,6 +755,11 @@ function ModalDetalleProforma({
                         <li key={i.id} className="flex justify-between gap-3 px-2 py-1.5">
                           <span className="whitespace-pre-wrap">
                             {i.cantidad} × {i.descripcion}
+                            {detalleItem(i).map((linea) => (
+                              <span key={linea} className="block text-xs text-muted-foreground">
+                                {linea}
+                              </span>
+                            ))}
                           </span>
                           <span className="whitespace-nowrap font-semibold">
                             {fmtMoneda(i.cantidad * i.precio_unitario)}

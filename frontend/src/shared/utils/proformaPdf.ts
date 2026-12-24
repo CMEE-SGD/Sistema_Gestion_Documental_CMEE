@@ -12,6 +12,30 @@ import type { PosicionFirma } from '../components/organisms/SelectorPosicionFirm
 export type RolFirmaProforma = 'SERVICIO_CLIENTE' | 'JEFE_SEC';
 export type PosicionesFirmaProforma = Record<RolFirmaProforma, PosicionFirma>;
 
+export interface ItemProforma {
+  cantidad: number;
+  descripcion: string;
+  precio_unitario: number;
+  marca?: string | null;
+  modelo?: string | null;
+  rango?: string | null;
+  puntos_calibracion?: string | null;
+  puntos_por_defecto?: boolean;
+}
+
+/** Marca, modelo, rango y puntos de un ítem, en líneas de texto (RF-13). */
+export function detalleItem(i: ItemProforma): string[] {
+  const equipo = [
+    i.marca && `Marca: ${i.marca}`,
+    i.modelo && `Modelo: ${i.modelo}`,
+    i.rango && `Rango: ${i.rango}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const puntos = i.puntos_por_defecto ? 'por defecto' : i.puntos_calibracion;
+  return [equipo, puntos ? `Puntos de calibración: ${puntos}` : ''].filter(Boolean);
+}
+
 export interface ProformaPdfDatos {
   numero: string;
   fecha_emision: string; // YYYY-MM-DD
@@ -22,7 +46,7 @@ export interface ProformaPdfDatos {
   telefono: string;
   fax: string;
   email: string;
-  items: { cantidad: number; descripcion: string; precio_unitario: number }[];
+  items: ItemProforma[];
   subtotal: number;
   iva_porcentaje: number;
   iva: number;
@@ -281,7 +305,9 @@ export async function generarProformaPdf(
   const filas = Math.max(FILAS_MINIMAS, datos.items.length);
   for (let i = 0; i < filas; i++) {
     const item = datos.items[i];
-    const lineas = item ? envolver(item.descripcion, normal, 8, cols[2] - 8) : [];
+    const lineas = item
+      ? envolver([item.descripcion, ...detalleItem(item)].join('\n'), normal, 8, cols[2] - 8)
+      : [];
     // Una descripción más alta que la hoja se reparte en varias filas.
     let desde = 0;
     // El ítem pasa entero a la hoja siguiente si allí sí cabe completo.
