@@ -45,6 +45,7 @@ import ValidacionCertificadoModal from '../components/ValidacionCertificadoModal
 import EntregaComprobanteModal from '../components/EntregaComprobanteModal';
 import FirmarDigitalModal from '../components/FirmarDigitalModal';
 import { ofreceProvisional } from '../components/copiaProvisional';
+import { useAltoDisponible } from '../../../shared/utils/useAltoDisponible';
 import CambiarFaseModal from '../components/CambiarFaseModal';
 import FormOrdenTrabajo from '../components/FormOrdenTrabajo';
 import AsignarLaboratorioModal, { type EquipoPorAsignar } from '../components/AsignarLaboratorioModal';
@@ -650,6 +651,7 @@ function useBandejaResumen() {
 // ---------------------------------------------------------------------------
 
 export default function BandejaTrabajoPage() {
+  const { ref: cajaTabla, alto: altoTabla } = useAltoDisponible();
   const user = getUsuarioActual();
   const puesto = user?.persona?.puesto ?? '';
   const navigate = useNavigate();
@@ -1103,9 +1105,11 @@ export default function BandejaTrabajoPage() {
       {/* Table card */}
       {/* ------------------------------------------------------------------ */}
       <div className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-sm">
-        <div className="overflow-x-auto">
+        {/* La tabla se desplaza dentro de su caja: así la barra horizontal queda a la
+            vista sin bajar hasta la última orden. */}
+        <div ref={cajaTabla} className="overflow-auto" style={{ maxHeight: altoTabla }}>
           <table className="min-w-full">
-            <thead>
+            <thead className="sticky top-0 z-10 shadow-sm [&_th]:bg-muted">
               <tr className="border-b border-border bg-muted/50">
                 <TH>Orden Física</TH>
 <TH>
