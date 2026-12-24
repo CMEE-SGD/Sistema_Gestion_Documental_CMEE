@@ -27,6 +27,7 @@ import ProformaFormModal, {
   type NuevaProforma,
 } from '../components/ProformaFormModal';
 import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
+import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import {
   generarProformaPdf,
   type ProformaPdfDatos,
@@ -863,6 +864,7 @@ function ModalDetalleProforma({
                 Ver PDF
               </button>
             )}
+            <BotonEnviarCorreo documento="proforma" id={proforma.id} />
             <button
               type="button"
               onClick={onClose}

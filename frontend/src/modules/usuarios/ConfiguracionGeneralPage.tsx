@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ProbarCorreo from './ProbarCorreo';
 import { Settings, Save } from 'lucide-react';
 import api from '../../core/api/axios';
 import { useToast } from '../../shared/components/molecules/Toast';
@@ -78,6 +79,8 @@ export const ConfiguracionGeneralPage = () => {
                     Parámetros institucionales y de seguridad del sistema.
                 </p>
             </div>
+
+            <ProbarCorreo />
 
             <form onSubmit={handleGuardar} className="bg-card border border-border rounded-lg shadow-sm p-6 flex flex-col gap-6">
                 <div>

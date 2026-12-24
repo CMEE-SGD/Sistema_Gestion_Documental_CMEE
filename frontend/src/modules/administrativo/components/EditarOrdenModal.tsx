@@ -22,6 +22,7 @@ import { useToast } from '../../../shared/components/molecules/Toast';
 import type { OrdenTrabajoDetalle } from './VistaDetalleOrden';
 import ClienteFormModal from './ClienteFormModal';
 
+import FotosEquipo, { useMinimoFotos, type FotoEquipo } from './FotosEquipo';
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 interface Props {
   orden: OrdenTrabajoDetalle | null;
@@ -62,6 +63,9 @@ interface EquipoEdit {
   laboratorio_id: string;
   sub_area_id: string;
   fecha_ingreso_laboratorio: string;
+  fotos: FotoEquipo[];
+  // Identifica la fila en pantalla (las nuevas aún no tienen `id`).
+  uid: string;
 }
 
 function toDateInput(iso: string | null | undefined): string {
@@ -99,6 +103,8 @@ function nuevoEquipoVacio(): EquipoEdit {
     laboratorio_id: '',
     sub_area_id: '',
     fecha_ingreso_laboratorio: '',
+    fotos: [],
+    uid: Math.random().toString(36).slice(2, 10),
   };
 }
 
@@ -115,6 +121,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
   const queryClient = useQueryClient();
   const { alert, pedirMotivo } = useAlert();
   const { toast } = useToast();
+  const minimoFotos = useMinimoFotos();
 
   const [clientes, setClientes] = useState<ClienteOption[]>([]);
   const [laboratorios, setLaboratorios] = useState<LaboratorioOption[]>([]);
@@ -245,6 +252,8 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
       laboratorio_id: eq.laboratorio_id ? String(eq.laboratorio_id) : '',
       sub_area_id: eq.sub_area_id ? String(eq.sub_area_id) : '',
       fecha_ingreso_laboratorio: toDateInput(eq.fecha_ingreso_laboratorio),
+      fotos: eq.fotos ?? [],
+      uid: String(eq.id),
     }));
     setEquipos(filas.length > 0 ? filas : [nuevoEquipoVacio()]);
     setEquiposEliminados([]);
@@ -291,6 +300,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
           sub_area_id: eq.sub_area_id ? Number(eq.sub_area_id) : null,
           fecha_ingreso_laboratorio:
             eq.fecha_ingreso_laboratorio || undefined,
+          foto_ids: eq.equipo_principal_id ? undefined : eq.fotos.map((f) => f.id),
         })),
       }, { motivo });
       return res.data;
@@ -346,6 +356,9 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
     });
   };
 
+  const cambiarFotos = (uid: string, cambio: (fotos: FotoEquipo[]) => FotoEquipo[]) =>
+    setEquipos((prev) => prev.map((eq) => (eq.uid === uid ? { ...eq, fotos: cambio(eq.fotos) } : eq)));
+
   const addEquipo = () => setEquipos((prev) => [...prev, nuevoEquipoVacio()]);
 
   // "Calibrar este mismo equipo en otro laboratorio": agrega una fila nueva
@@ -400,6 +413,9 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
     equipos.forEach((eq, i) => {
       if (!eq.equipo_descripcion.trim())
         errs[`equipos.${i}.equipo_descripcion`] = 'Descripción requerida';
+      // Solo a los equipos nuevos; los antiguos pueden no tener fotos.
+      if (!eq.id && !eq.equipo_principal_id && eq.fotos.length < minimoFotos)
+        errs[`equipos.${i}.fotos`] = `Agregue al menos ${minimoFotos} foto(s)`;
       if (!eq.laboratorio_id)
         errs[`equipos.${i}.laboratorio_id`] = 'Seleccione un laboratorio';
       else {
@@ -644,6 +660,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                     <tr className="border-b-2 border-border text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       <th className="px-3 py-3 min-w-[140px]">Código CMEE</th>
                       <th className="px-3 py-3 min-w-[180px]">Descripción</th>
+                      <th className="px-3 py-3 min-w-[110px]">Fotos</th>
                       <th className="px-3 py-3 min-w-[120px]">Marca</th>
                       <th className="px-3 py-3 min-w-[120px]">Modelo</th>
                       <th className="px-3 py-3 min-w-[120px]">Serie</th>
@@ -657,7 +674,7 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                   <tbody>
                     {equipos.map((eq, i) => (
                       <tr
-                        key={eq.id ?? `nuevo-${i}`}
+                        key={eq.uid}
                         className={`border-b border-border transition-colors hover:bg-muted/50 ${
                           eq.equipo_principal_id ? 'bg-sky-50/60' : ''
                         }`}
@@ -692,6 +709,18 @@ export default function EditarOrdenModal({ orden, onClose }: Props) {
                             <p className="mt-1 text-xs font-medium text-sky-700">
                               ↳ Mismo equipo, en otro laboratorio
                             </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 align-top">
+                          {!eq.equipo_principal_id && (
+                            <FotosEquipo
+                              fotos={eq.fotos}
+                              onAdd={(foto) => cambiarFotos(eq.uid, (f) => [...f, foto])}
+                              onRemove={(id) => cambiarFotos(eq.uid, (f) => f.filter((x) => x.id !== id))}
+                            />
+                          )}
+                          {errors[`equipos.${i}.fotos`] && (
+                            <p className="mt-1 text-xs text-destructive">{errors[`equipos.${i}.fotos`]}</p>
                           )}
                         </td>
                         <td className="px-3 py-2.5 align-top">

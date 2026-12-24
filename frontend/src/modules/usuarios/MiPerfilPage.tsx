@@ -275,7 +275,7 @@ export const MiPerfilPage = () => {
                             </Bloque>
 
                             {/* 4. RESPONSABILIDADES POR PUESTO */}
-                            <Bloque icono={<Briefcase className="w-4 h-4" />} titulo="Puestos y Responsabilidades">
+                            <Bloque icono={<Briefcase className="w-4 h-4" />} titulo="Puestos">
                                 {puestosActivos.length > 0 ? (
                                     <div className="flex flex-col gap-6">
                                         {puestosActivos.map((rel: any, idx: number) => (
@@ -293,32 +293,26 @@ export const MiPerfilPage = () => {
                                                     )}
                                                 </div>
 
-                                                <div className="px-3 py-2">
-                                                    <div className="flex items-center gap-1.5 mb-1.5 text-gray-700">
-                                                        <ClipboardList className="w-3.5 h-3.5" />
-                                                        <span className="font-bold text-[11px]">Responsabilidades:</span>
+                                                {[
+                                                    { titulo: 'Autoridad', html: rel.puesto?.autoridad, vacio: 'No hay autoridad registrada para este puesto.' },
+                                                    { titulo: 'Responsabilidades', html: rel.puesto?.responsabilidades, vacio: 'No hay responsabilidades registradas para este puesto.' },
+                                                    { titulo: 'Funciones', html: rel.puesto?.funciones, vacio: 'No hay funciones registradas para este puesto.' },
+                                                ].map((campo, i) => (
+                                                    <div key={campo.titulo} className={`px-3 py-2 ${i > 0 ? 'border-t border-gray-100' : ''}`}>
+                                                        <div className="flex items-center gap-1.5 mb-1.5 text-gray-700">
+                                                            <ClipboardList className="w-3.5 h-3.5" />
+                                                            <span className="font-bold text-[11px]">{campo.titulo}:</span>
+                                                        </div>
+                                                        {htmlVacio(campo.html) ? (
+                                                            <span className="text-gray-500 italic">{campo.vacio}</span>
+                                                        ) : (
+                                                            <div
+                                                                className="text-gray-800 max-w-none [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:mb-2"
+                                                                dangerouslySetInnerHTML={{ __html: campo.html }}
+                                                            />
+                                                        )}
                                                     </div>
-                                                    {htmlVacio(rel.puesto?.responsabilidades) ? (
-                                                        <span className="text-gray-500 italic">
-                                                            No hay responsabilidades registradas para este puesto.
-                                                        </span>
-                                                    ) : (
-                                                        <div
-                                                            className="text-gray-800 max-w-none [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:mb-2"
-                                                            dangerouslySetInnerHTML={{ __html: rel.puesto.responsabilidades }}
-                                                        />
-                                                    )}
-                                                </div>
-
-                                                {!htmlVacio(rel.puesto?.funcion_principal) && (
-                                                    <div className="px-3 py-2 border-t border-gray-100">
-                                                        <div className="font-bold text-[11px] text-gray-700 mb-1">Función principal:</div>
-                                                        <div
-                                                            className="text-gray-800 max-w-none [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:mb-2"
-                                                            dangerouslySetInnerHTML={{ __html: rel.puesto.funcion_principal }}
-                                                        />
-                                                    </div>
-                                                )}
+                                                ))}
                                             </div>
                                         ))}
                                     </div>

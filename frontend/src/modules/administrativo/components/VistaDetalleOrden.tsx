@@ -10,6 +10,7 @@ import ClienteDatosCard, {
 } from './ClienteDatosCard';
 import VistaDetalleEquipo from './VistaDetalleEquipo';
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
+import { urlFoto, type FotoEquipo } from './FotosEquipo';
 import FirmaOrdenTrabajo, { descargarPdfFirmado, useFirmasOrden } from './FirmaOrdenTrabajo';
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,7 @@ export function otrosLaboratorios(eq: {
 }
 
 export interface EquipoResumen {
+  fotos?: FotoEquipo[];
   equipo_principal?: (EquipoEnlace & { equipos_adicionales: EquipoEnlace[] }) | null;
   equipos_adicionales?: EquipoEnlace[];
   id: number;
@@ -365,6 +367,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">#</th>
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Código CMEE</th>
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Descripción</th>
+                    <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Fotos</th>
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Marca</th>
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Modelo</th>
                     <th className="px-2 py-1.5 text-left font-semibold border-r border-slate-500">Serie</th>
@@ -403,6 +406,17 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                         </span>
                       )}
                     </td>
+                      <td className="px-2 py-1 border-r border-slate-200 align-top">
+                        <div className="flex flex-wrap gap-1">
+                          {eq.fotos?.length
+                            ? eq.fotos.map((f) => (
+                                <a key={f.id} href={urlFoto(f)} target="_blank" rel="noreferrer" title={f.nombre_original}>
+                                  <img src={urlFoto(f)} alt={f.nombre_original} className="h-9 w-9 rounded border border-slate-300 object-cover" />
+                                </a>
+                              ))
+                            : '—'}
+                        </div>
+                      </td>
                       <td className="px-2 py-1 border-r border-slate-200 align-top">
                         {eq.marca || '—'}
                       </td>
@@ -444,7 +458,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                   {equipos.length === 0 && (
                     <tr>
                       <td
-                        colSpan={12}
+                        colSpan={13}
                         className="px-2 py-4 text-center text-muted-foreground"
                       >
                         No hay equipos registrados en esta orden.
