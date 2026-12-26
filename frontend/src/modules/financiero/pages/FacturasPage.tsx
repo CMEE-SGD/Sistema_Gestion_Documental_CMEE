@@ -42,6 +42,7 @@ import {
   FILTROS_INICIALES,
   type FiltrosFinanciero,
 } from '../components/BarraFiltrosFinanciero';
+import OrdenesAgrupables, { type OrdenAgrupable } from '../components/OrdenesAgrupables';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
 export interface ClienteOption {
@@ -77,6 +78,8 @@ export interface FacturaResumen {
     id: number;
     orden_trabajo_fisica: string;
   } | null;
+  /** RF-21: otras órdenes cobradas en la misma factura. */
+  ordenes_extra?: { orden: { id: number; orden_trabajo_fisica: string } }[];
   // Comprobante de entrega (foto/PDF) y monto que registró Servicio al
   // Cliente en la orden; la factura lo hereda al crearse.
   comprobante_ruta?: string | null;
@@ -183,6 +186,9 @@ export default function FacturasPage() {
         monto_sin_iva?: number | string | null;
         facturas?: { id: number; numero: string; total: number | string }[];
         tope?: { proforma: string; valor: number; facturado: number; pendiente: number } | null;
+        /** RF-21: ya se cobró en la factura de otra orden. */
+        agrupada?: boolean;
+        agrupables?: OrdenAgrupable[];
         cliente?: { id: number; nombre: string };
         equipos?: Array<{
           id: number;
@@ -203,6 +209,7 @@ export default function FacturasPage() {
   // FINALIZADO (misma condición que valida el backend al crear/importar).
   const contextoOrdenFacturable = useMemo(() => {
     const equipos = ordenContextoData?.equipos ?? [];
+    if (ordenContextoData?.agrupada) return false;
     return equipos.length > 0 && equipos.every((e) => e.estado === 'FINALIZADO');
   }, [ordenContextoData]);
 
@@ -392,7 +399,9 @@ export default function FacturasPage() {
                     ? ordenContextoData.facturas?.length
                       ? `La Orden #${ordenContextoData.orden_trabajo_fisica} ya tiene ${ordenContextoData.facturas.length} factura(s): ${ordenContextoData.facturas.map((f) => `${f.numero} (${fmtMoneda(Number(f.total))})`).join(", ")}. Registre solo lo que falta facturar y quite del detalle lo ya cobrado.`
                       : `La factura quedará vinculada a la Orden #${ordenContextoData.orden_trabajo_fisica} de ${ordenContextoData.cliente?.nombre ?? 'su cliente'}. Todos sus equipos están en FINALIZADO.`
-                    : `La Orden #${ordenContextoData.orden_trabajo_fisica} tiene equipos que aún no están en FINALIZADO. El sistema rechazará la factura hasta completarlos.`
+                    : ordenContextoData.agrupada
+                      ? `La Orden #${ordenContextoData.orden_trabajo_fisica} ya se cobró junto con otra en la factura ${ordenContextoData.facturas?.map((f) => f.numero).join(', ')}.`
+                      : `La Orden #${ordenContextoData.orden_trabajo_fisica} tiene equipos que aún no están en FINALIZADO. El sistema rechazará la factura hasta completarlos.`
                   : 'Cargando datos de la orden vinculada…'}
               </p>
               {ordenContextoData?.tope && (
@@ -522,6 +531,14 @@ export default function FacturasPage() {
                       Orden #{f.orden_trabajo.orden_trabajo_fisica}
                     </span>
                   )}
+                  {!!f.ordenes_extra?.length && (
+                    <span
+                      className={`ml-1 ${badgeClass('border-sky-300 bg-sky-100 text-sky-800')}`}
+                      title={`También cobra: ${f.ordenes_extra.map((e) => `#${e.orden.orden_trabajo_fisica}`).join(', ')}`}
+                    >
+                      +{f.ordenes_extra.length}
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   <div className="flex items-center gap-1.5">
@@ -606,6 +623,7 @@ export default function FacturasPage() {
           clienteInicial={clienteContext ?? ordenContextoData?.cliente?.id ?? undefined}
           ordenId={ordenContext ?? undefined}
           ordenFisica={ordenContextoData?.orden_trabajo_fisica}
+          agrupables={ordenContextoData?.agrupables}
           onClose={() => setTipoModal(null)}
           onImportado={() => {
             setTipoModal(null);
@@ -621,6 +639,7 @@ export default function FacturasPage() {
           ordenId={ordenContext ?? undefined}
           ordenFisica={ordenContextoData?.orden_trabajo_fisica}
           equiposIniciales={ordenContextoData?.equipos}
+          agrupables={ordenContextoData?.agrupables}
           montoComprobante={
             !ordenContextoData?.facturas?.length &&
             ordenContextoData?.monto_comprobante != null
@@ -765,6 +784,7 @@ function ModalImportarXml({
   clienteInicial,
   ordenId,
   ordenFisica,
+  agrupables = [],
   onClose,
   onImportado,
 }: {
@@ -772,9 +792,13 @@ function ModalImportarXml({
   clienteInicial?: number;
   ordenId?: number;
   ordenFisica?: string;
+  agrupables?: OrdenAgrupable[];
   onClose: () => void;
   onImportado: () => void;
 }) {
+  const [extras, setExtras] = useState<number[]>(() =>
+    agrupables.filter((o) => o.adicional).map((o) => o.id),
+  );
   const [archivo, setArchivo] = useState<File | null>(null);
   const [clienteId, setClienteId] = useState<number | ''>(clienteInicial ?? '');
   const [plazo, setPlazo] = useState(30);
@@ -790,6 +814,7 @@ function ModalImportarXml({
       fd.append('plazo_dias', String(plazo));
       if (ordenId !== undefined) {
         fd.append('orden_trabajo_id', String(ordenId));
+        if (extras.length) fd.append('ordenes_extra', extras.join(','));
       }
       const res = await api.post('/facturacion/facturas/importar-xml', fd);
       return res.data;
@@ -830,6 +855,7 @@ function ModalImportarXml({
             La factura quedará vinculada a la Orden #{ordenFisica ?? ordenId}.
           </p>
         )}
+        <OrdenesAgrupables ordenes={agrupables} elegidas={extras} onChange={setExtras} />
         <div>
           <label className={labelCls}>Archivo XML *</label>
           <input
@@ -922,6 +948,7 @@ function ModalFacturaManual({
   ordenId,
   ordenFisica,
   equiposIniciales,
+  agrupables = [],
   montoComprobante,
   comprobanteRuta,
   comprobanteNombre,
@@ -933,6 +960,7 @@ function ModalFacturaManual({
   ordenId?: number;
   ordenFisica?: string;
   equiposIniciales?: Array<{ id: number; equipo_descripcion: string }>;
+  agrupables?: OrdenAgrupable[];
   /** Monto registrado en el comprobante de entrega (Servicio al Cliente). */
   montoComprobante?: number | null;
   comprobanteRuta?: string | null;
@@ -940,10 +968,20 @@ function ModalFacturaManual({
   onClose: () => void;
   onCreada: () => void;
 }) {
-  const montoBase =
-    montoComprobante != null && Number(montoComprobante) > 0
-      ? Number(montoComprobante)
-      : null;
+  // RF-21: las órdenes adicionales del mismo trabajo vienen ya marcadas.
+  const [extras, setExtras] = useState<number[]>(() =>
+    agrupables.filter((o) => o.adicional).map((o) => o.id),
+  );
+  const ordenesElegidas = agrupables.filter((o) => extras.includes(o.id));
+  const equiposDisponibles = [
+    ...(equiposIniciales ?? []),
+    ...ordenesElegidas.flatMap((o) => o.equipos),
+  ];
+  // Los comprobantes de todas las órdenes que entran en la factura.
+  const sumaComprobantes =
+    Number(montoComprobante ?? 0) +
+    ordenesElegidas.reduce((s, o) => s + Number(o.monto_comprobante ?? 0), 0);
+  const montoBase = sumaComprobantes > 0 ? Math.round(sumaComprobantes * 100) / 100 : null;
   const [numero, setNumero] = useState('');
   const [clienteId, setClienteId] = useState<number | ''>(clienteInicial ?? '');
   const [fecha, setFecha] = useState(fechaHoy);
@@ -953,8 +991,8 @@ function ModalFacturaManual({
   const [retMonto, setRetMonto] = useState('0');
   const [notas, setNotas] = useState('');
   const [filas, setFilas] = useState<FilaDetalle[]>(() => {
-    if (equiposIniciales && equiposIniciales.length > 0) {
-      return equiposIniciales.map((eq) => ({
+    if (equiposDisponibles.length > 0) {
+      return equiposDisponibles.map((eq) => ({
         concepto: eq.equipo_descripcion,
         cantidad: 1,
         precio: 0,
@@ -1003,6 +1041,7 @@ function ModalFacturaManual({
         numero: numero.trim() || undefined,
         cliente_id: Number(clienteId),
         orden_trabajo_id: ordenId,
+        ordenes_extra: extras.length ? extras : undefined,
         fecha_emision: fecha,
         plazo_dias: plazo,
         subtotal,
@@ -1042,10 +1081,32 @@ function ModalFacturaManual({
   // RF-01: de una orden solo se pueden cobrar sus equipos. Los que se quitaron
   // (porque van en otra factura) se pueden volver a agregar.
   const nombreEquipo = (id: number) =>
-    equiposIniciales?.find((e) => e.id === id)?.equipo_descripcion;
-  const equiposQuitados = (equiposIniciales ?? []).filter(
+    equiposDisponibles.find((e) => e.id === id)?.equipo_descripcion;
+  const equiposQuitados = equiposDisponibles.filter(
     (e) => !filas.some((f) => f.equipo_recepcion_id === e.id),
   );
+
+  // Marcar una orden agrega sus equipos al detalle; desmarcarla los quita.
+  const elegirOrdenes = (ids: number[]) => {
+    const agregadas = agrupables.filter((o) => ids.includes(o.id) && !extras.includes(o.id));
+    const fuera = new Set(
+      agrupables
+        .filter((o) => extras.includes(o.id) && !ids.includes(o.id))
+        .flatMap((o) => o.equipos.map((e) => e.id)),
+    );
+    setFilas((prev) => [
+      ...prev.filter((f) => f.equipo_recepcion_id === undefined || !fuera.has(f.equipo_recepcion_id)),
+      ...agregadas.flatMap((o) =>
+        o.equipos.map((e) => ({
+          concepto: e.equipo_descripcion,
+          cantidad: 1,
+          precio: 0,
+          equipo_recepcion_id: e.id,
+        })),
+      ),
+    ]);
+    setExtras(ids);
+  };
 
   return (
     <ModalShell titulo="Registrar factura manualmente" onClose={onClose}>
@@ -1058,6 +1119,7 @@ function ModalFacturaManual({
               : ''}
           </p>
         )}
+        <OrdenesAgrupables ordenes={agrupables} elegidas={extras} onChange={elegirOrdenes} />
         {montoBase != null && (
           <div className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900">
             <div className="flex flex-wrap items-center justify-between gap-2">

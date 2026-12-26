@@ -2,27 +2,35 @@
 // cliente y su orden de compra; solo el Director la aprueba o rechaza.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Loader2, Send, X } from 'lucide-react';
+import { Check, Eye, Loader2, Send, X } from 'lucide-react';
+import DetalleOrdenCredito, { type ProformaValor } from '../components/DetalleOrdenCredito';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { esUsuarioAdministrador, tienePermiso } from '../../../shared/utils/auth';
-import { badgeClass, fmtFecha, inputCls, labelCls } from './financieroUtils';
+import { badgeClass, fmtFecha, fmtMoneda, inputCls, labelCls } from './financieroUtils';
 
 interface Solicitud {
   id: number;
   plazo_dias: number;
+  al_entregar: boolean;
   estado: 'PENDIENTE' | 'APROBADA' | 'RECHAZADA';
-  solicitud_ruta: string;
-  solicitud_nombre: string;
-  orden_compra_ruta: string;
-  orden_compra_nombre: string;
+  solicitud_ruta: string | null;
+  solicitud_nombre: string | null;
+  orden_compra_ruta: string | null;
+  orden_compra_nombre: string | null;
   orden_compra_numero: string | null;
   solicitado_por_nombre: string | null;
   resuelto_por_nombre: string | null;
   resuelto_en: string | null;
   observacion: string | null;
   createdAt: string;
-  orden: { id: number; orden_trabajo_fisica: string; cliente: { nombre: string } };
+  orden: {
+    id: number;
+    orden_trabajo_fisica: string;
+    condicion_pago: string | null;
+    cliente: { nombre: string };
+    proforma: ProformaValor | null;
+  };
 }
 
 interface OrdenOpcion {
@@ -76,6 +84,7 @@ export default function CreditosPage() {
   const [observaciones, setObservaciones] = useState<Record<number, string>>({});
   const [ocupado, setOcupado] = useState(false);
   const [version, setVersion] = useState(0);
+  const [detalle, setDetalle] = useState<Solicitud['orden'] | null>(null);
 
   const refrescar = () => cache.invalidateQueries({ queryKey: ['creditos'] });
 
@@ -107,11 +116,12 @@ export default function CreditosPage() {
   const resolver = async (id: number, decision: 'APROBADA' | 'RECHAZADA') => {
     setOcupado(true);
     try {
-      await api.post(`/facturacion/creditos/${id}/resolver`, {
+      const res = await api.post<{ entrega: string }>(`/facturacion/creditos/${id}/resolver`, {
         decision,
         observacion: observaciones[id] ?? '',
       });
       await refrescar();
+      if (res.data.entrega) await alert({ message: res.data.entrega });
     } catch (err) {
       await alert({ message: mensaje(err, 'No se pudo responder la solicitud.') });
     } finally {
@@ -131,8 +141,9 @@ export default function CreditosPage() {
       <div>
         <h1 className="text-xl font-bold">Créditos</h1>
         <p className="text-sm text-muted-foreground">
-          La aprobación del Director se necesita para entregar un certificado con pago pendiente
-          y para facturar a más de 30 días.
+          El Director aprueba todo pago pendiente al entregar, también a 30 días. Desde 60 días se
+          adjuntan la solicitud escrita y la orden de compra. El certificado original se libera con
+          el plazo aprobado.
         </p>
       </div>
 
@@ -191,8 +202,22 @@ export default function CreditosPage() {
               Solicitada el {fmtFecha(s.createdAt)} por {s.solicitado_por_nombre ?? 'Administrador del sistema'}
               {s.orden_compra_numero ? ` · Orden de compra ${s.orden_compra_numero}` : ''}
             </p>
-            {enlaceArchivo(s.solicitud_ruta, `Solicitud: ${s.solicitud_nombre}`)}
-            {enlaceArchivo(s.orden_compra_ruta, `Orden de compra: ${s.orden_compra_nombre}`)}
+            <div className="flex flex-wrap items-center gap-3">
+              <p>
+                Valor de la orden:{' '}
+                <strong>{s.orden.proforma ? fmtMoneda(s.orden.proforma.monto) : 'sin proforma'}</strong>
+              </p>
+              <button type="button" className={botonCls} onClick={() => setDetalle(s.orden)}>
+                <Eye className="h-4 w-4" /> Ver detalle de la orden
+              </button>
+            </div>
+            {s.estado === 'PENDIENTE' && s.al_entregar && !s.orden.condicion_pago && (
+              <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-800">
+                Entrega en espera: al aprobar, la orden queda finalizada con pago pendiente.
+              </p>
+            )}
+            {s.solicitud_ruta && enlaceArchivo(s.solicitud_ruta, `Solicitud: ${s.solicitud_nombre}`)}
+            {s.orden_compra_ruta && enlaceArchivo(s.orden_compra_ruta, `Orden de compra: ${s.orden_compra_nombre}`)}
             {s.resuelto_en && (
               <p>
                 {ESTADO[s.estado][0]} por {s.resuelto_por_nombre} el {fmtFecha(s.resuelto_en)}
@@ -219,6 +244,10 @@ export default function CreditosPage() {
           </li>
         ))}
       </ul>
+
+      {detalle && (
+        <DetalleOrdenCredito ordenId={detalle.id} proforma={detalle.proforma} onClose={() => setDetalle(null)} />
+      )}
     </div>
   );
 }

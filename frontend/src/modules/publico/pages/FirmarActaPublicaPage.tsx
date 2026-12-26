@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Loader2, PenLine } from 'lucide-react';
 import { logoCentro } from '../../../assets';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import { Acta, PASOS_ACTA, RolFirmaActa, nombreCompleto, urlVerificacionActa } from '../../inventario/actas';
 import { POSICION_SELLO, generarActaPdf } from '../../inventario/actaEntregaPdf';
 import { Prestamo, generarActaPrestamoPdf } from '../../inventario/bienes';
@@ -149,8 +150,15 @@ export default function FirmarActaPublicaPage() {
             </a>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className={labelCls} htmlFor="pub-p12">Certificado (.p12) *</label>
-                <input id="pub-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} required />
+                <span className={labelCls}>Certificado (.p12) *</span>
+                <SelectorArchivo
+                  archivo={p12}
+                  onChange={setP12}
+                  accept=".p12,.pfx"
+                  texto="Elegir certificado"
+                  className="mt-1"
+                  required
+                />
               </div>
               <div>
                 <label className={labelCls} htmlFor="pub-clave">Contraseña del certificado *</label>

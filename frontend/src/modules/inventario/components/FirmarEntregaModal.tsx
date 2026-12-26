@@ -4,6 +4,7 @@ import api from '../../../core/api/axios';
 import { Modal } from '../../../shared/components/molecules/Modal';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import { useToast } from '../../../shared/components/molecules/Toast';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import { btnPrimarioCls, btnSecundarioCls, inputCls, labelCls } from '../inventarioUtils';
 import { RolFirmaActa, urlVerificacionActa } from '../actas';
 import { POSICION_SELLO } from '../actaEntregaPdf';
@@ -108,8 +109,15 @@ export default function FirmarEntregaModal({
         )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelCls} htmlFor="acta-p12">Certificado (.p12) *</label>
-            <input id="acta-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} required />
+            <span className={labelCls}>Certificado (.p12) *</span>
+            <SelectorArchivo
+              archivo={p12}
+              onChange={setP12}
+              accept=".p12,.pfx"
+              texto="Elegir certificado"
+              className="mt-1"
+              required
+            />
           </div>
           <div>
             <label className={labelCls} htmlFor="acta-clave">Contraseña del certificado *</label>

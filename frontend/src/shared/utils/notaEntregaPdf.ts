@@ -6,6 +6,7 @@
 // Se arma en el navegador con pdf-lib (que se carga solo cuando se imprime una
 // nota), a partir de los datos ya guardados. Quien lo imprime lo firma en papel.
 import logoUrl from '../../assets/LOGO_CENTRO.png';
+import type { PosicionFirma } from '../components/organisms/SelectorPosicionFirma';
 
 export interface NotaEntregaEquipoPdf {
   equipo: string;
@@ -79,7 +80,10 @@ function fechaHoja(iso?: string): string {
   return `${a}-${m}-${d}`;
 }
 
-export async function generarNotaEntregaPdf(datos: NotaEntregaPdfDatos): Promise<Uint8Array> {
+export async function generarNotaEntregaPdf(
+  datos: NotaEntregaPdfDatos,
+  alUbicarFirmas?: (posiciones: Record<'CMEE' | 'CLIENTE', PosicionFirma>) => void,
+): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
 
   const pdf = await PDFDocument.create();
@@ -383,6 +387,18 @@ export async function generarNotaEntregaPdf(datos: NotaEntregaPdfDatos): Promise
     };
     bloqueFirma(MI, 'CONFORME CLIENTE', datos.cliente_firma_nombre ?? '', datos.cliente_firma_ci ?? '', true);
     bloqueFirma(MI + mitad + 12, 'ENTREGA CONFORME CMEE', datos.cmee_firma_nombre ?? '', datos.cmee_firma_ci ?? '', false);
+
+    if (h === hojas - 1) {
+      // El sello va sobre la línea "f)" de cada recuadro.
+      const sello = (x: number): PosicionFirma => ({
+        pagina: h,
+        x: x + 24,
+        y: Y(yFirma + 14),
+        ancho: mitad - 48,
+        alto: altoFirma - 48,
+      });
+      alUbicarFirmas?.({ CLIENTE: sello(MI), CMEE: sello(MI + mitad + 12) });
+    }
 
     if (hojas > 1) {
       texto(`Hoja ${h + 1} de ${hojas}`, 0, H - 18, { s: 6.5, color: GRIS, derechaEn: MD });

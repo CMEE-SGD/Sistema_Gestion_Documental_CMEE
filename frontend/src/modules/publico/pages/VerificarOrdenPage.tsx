@@ -73,7 +73,7 @@ export default function VerificarOrdenPage() {
               )}
               <ul className="divide-y divide-slate-100 text-left">
                 {datos.firmas.map((f) => (
-                  <li key={f.cargo} className="py-2">
+                  <li key={`${f.cargo}-${f.fecha}`} className="py-2">
                     <p className="text-xs font-medium uppercase text-slate-400">{f.cargo}</p>
                     <p className="text-sm font-semibold text-slate-800">{f.certificado_titular}</p>
                     <p className="text-xs text-slate-500">

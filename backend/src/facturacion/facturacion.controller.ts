@@ -122,8 +122,10 @@ export class FacturacionController {
     }
     const texto = (campo: string) => body?.[campo]?.trim() || undefined;
     const iva = texto('iva_porcentaje');
+    const original = texto('orden_original_id');
     return {
       cliente_id: clienteId,
+      orden_original_id: original ? Number(original) : undefined,
       items,
       numero: texto('numero'),
       fecha_emision: texto('fecha_emision'),
@@ -271,6 +273,17 @@ export class FacturacionController {
   @RequireAccess('Gestion Financiera', 1)
   findOrdenParaFactura(@Param('id', ParseIntPipe) id: number) {
     return this.facturacionService.findOrdenParaFactura(id);
+  }
+
+  // RF-21: proformas y órdenes adicionales de una orden. La consulta también
+  // quien atiende al cliente, desde el detalle de la orden.
+  @Get('ordenes/:id/adicionales')
+  @RequireAccess([
+    { app: 'Gestion Financiera', level: 1 },
+    { app: 'Recepcion Equipos', level: 1 },
+  ])
+  adicionalesDeOrden(@Param('id', ParseIntPipe) id: number) {
+    return this.facturacionService.adicionalesDeOrden(id);
   }
 
   @Get('facturas/:id')

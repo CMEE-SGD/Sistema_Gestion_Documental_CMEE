@@ -458,7 +458,7 @@ export class RecepcionEquiposService {
       const sinIva = Number(orden.monto_sin_iva ?? 0);
       const detalle =
         orden.condicion_pago === 'CREDITO'
-          ? `Pago pendiente (crédito): monto sin IVA USD ${sinIva.toFixed(2)}; el comprobante se registrará cuando el cliente pague.`
+          ? `Pago pendiente (crédito)${sinIva > 0 ? `: monto sin IVA USD ${sinIva.toFixed(2)}` : ''}; el comprobante se registrará cuando el cliente pague.`
           : `Comprobante y monto${monto > 0 ? ` (USD ${monto.toFixed(2)})` : ''} registrados.`;
       const mensaje = `La orden #${orden.orden_trabajo_fisica} de ${
         orden.cliente?.nombre ?? 'su cliente'
@@ -1123,6 +1123,16 @@ export class RecepcionEquiposService {
   async remove(id: number) {
     await this.findOne(id);
 
+    const agrupada = await this.prisma.facturaOrdenExtra.findFirst({
+      where: { orden_id: id, factura: { estado: { not: 'ANULADA' } } },
+      select: { factura: { select: { numero: true } } },
+    });
+    if (agrupada) {
+      throw new BadRequestException(
+        `La orden está cobrada en la factura ${agrupada.factura.numero} junto con otra: anule esa factura antes de eliminarla.`,
+      );
+    }
+
     try {
       const eliminada = await this.prisma.$transaction(async (tx) => {
         const equipos = await tx.equipoRecepcion.findMany({
@@ -1675,23 +1685,17 @@ export class RecepcionEquiposService {
           'Antes de entregar debe subir el comprobante (foto o PDF) y el monto de la orden.',
         );
       }
-      if (condicion === 'CREDITO' && !(Number(dto.monto_sin_iva) > 0)) {
-        throw new BadRequestException(
-          'Para entregar con pago pendiente ingrese el monto sin IVA de la orden.',
-        );
-      }
-      // RF-10: sin comprobante, el certificado solo sale con un crédito que el
-      // Director haya aprobado para esta orden.
+      // RF-10: todo pago pendiente, también a 30 días, necesita que el Director
+      // haya aprobado ese plazo (o uno mayor) para esta orden.
       if (
         condicion === 'CREDITO' &&
         !(await this.prisma.solicitudCredito.findFirst({
-          where: { orden_id: ordenId, estado: 'APROBADA' },
+          where: { orden_id: ordenId, estado: 'APROBADA', plazo_dias: { gte: dto.plazo_dias ?? 30 } },
           select: { id: true },
         }))
       ) {
         throw new BadRequestException(
-          'Para entregar con pago pendiente la orden necesita un crédito aprobado por el Director. ' +
-            'Pida a Financiero que lo solicite en Gestión Financiera → Créditos.',
+          'Para entregar con pago pendiente el Director debe aprobar el plazo.',
         );
       }
       // La nota de entrega (formato AC1.2.F2-1) es obligatoria: se llena en el
@@ -1706,40 +1710,26 @@ export class RecepcionEquiposService {
         );
       }
 
-      await this.prisma.$transaction(async (tx) => {
-        await tx.ordenTrabajo.update({
-          where: { id: ordenId },
+      await this.finalizarEntrega(
+        ordenId,
+        pendientes,
+        condicion,
+        dto.observaciones ?? null,
+        personaId,
+      );
+
+      // Si se entregó pagando de otra forma, ya no hay nada que autorizar.
+      if (condicion !== 'CREDITO') {
+        await this.prisma.solicitudCredito.updateMany({
+          where: { orden_id: ordenId, estado: 'PENDIENTE' },
           data: {
-            condicion_pago: condicion,
-            monto_sin_iva:
-              condicion === 'CREDITO' ? Number(dto.monto_sin_iva) : null,
+            estado: 'RECHAZADA',
+            observacion: 'Anulada: la orden se entregó sin pago pendiente.',
+            resuelto_por_nombre: 'Sistema',
+            resuelto_en: new Date(),
           },
         });
-        for (const eq of pendientes) {
-          await tx.equipoRecepcion.update({
-            where: { id: eq.id },
-            data: { estado: EstadoRecepcion.FINALIZADO },
-          });
-          await tx.historialEstado.create({
-            data: {
-              equipo_recepcion_id: eq.id,
-              estado_anterior: eq.estado,
-              estado_nuevo: EstadoRecepcion.FINALIZADO,
-              accion: 'APROBAR',
-              observaciones: dto.observaciones ?? null,
-              realizado_por_id: personaId ?? 1,
-            },
-          });
-        }
-      });
-
-      // Tras el commit: se avisa a Financiero (una sola vez por orden) y se
-      // refresca la bandeja. Ninguna notificación revierte la entrega. Las
-      // órdenes sin costo (clientes militares) no se facturan.
-      if (condicion !== 'SIN_COSTO') {
-        await this.notificarOrdenListaFacturar(ordenId);
       }
-      this.notificacionesService.notificarRecepcionActualizada();
 
       return { entregados: pendientes.length, total: equipos.length };
     }
@@ -1815,8 +1805,100 @@ export class RecepcionEquiposService {
     return new Date(`${valor.slice(0, 10)}T00:00:00.000Z`);
   }
 
+  /** Pasa a FINALIZADO los equipos pendientes y deja registrado cómo paga el cliente. */
+  private async finalizarEntrega(
+    ordenId: number,
+    pendientes: { id: number; estado: EstadoRecepcion }[],
+    condicion: 'CONTADO' | 'CREDITO' | 'SIN_COSTO',
+    observaciones: string | null,
+    personaId: number | null | undefined,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ordenTrabajo.update({
+        where: { id: ordenId },
+        data: { condicion_pago: condicion },
+      });
+      for (const eq of pendientes) {
+        await tx.equipoRecepcion.update({
+          where: { id: eq.id },
+          data: { estado: EstadoRecepcion.FINALIZADO },
+        });
+        await tx.historialEstado.create({
+          data: {
+            equipo_recepcion_id: eq.id,
+            estado_anterior: eq.estado,
+            estado_nuevo: EstadoRecepcion.FINALIZADO,
+            accion: 'APROBAR',
+            observaciones,
+            realizado_por_id: personaId ?? 1,
+          },
+        });
+      }
+    });
+
+    // Tras el commit: se avisa a Financiero (una sola vez por orden) y se
+    // refresca la bandeja. Ninguna notificación revierte la entrega. Las
+    // órdenes sin costo (clientes militares) no se facturan.
+    if (condicion !== 'SIN_COSTO') {
+      await this.notificarOrdenListaFacturar(ordenId);
+    }
+    this.notificacionesService.notificarRecepcionActualizada();
+  }
+
+  /** Equipos por entregar de una orden lista; falla si aún no se puede entregar. */
+  private async pendientesDeEntrega(ordenId: number) {
+    const orden = await this.prisma.ordenTrabajo.findUnique({
+      where: { id: ordenId },
+      select: {
+        recibe_responsable_id: true,
+        cliente: { select: { tipo: true } },
+        equipos: { select: { id: true, estado: true } },
+        nota_entrega: { select: { id: true } },
+      },
+    });
+    if (!orden) throw new NotFoundException(`Orden con ID ${ordenId} no encontrada`);
+    const pendientes = orden.equipos.filter((e) => e.estado === EstadoRecepcion.LISTO_PARA_ENTREGA);
+    const atrasados = orden.equipos.some(
+      (e) => e.estado !== EstadoRecepcion.LISTO_PARA_ENTREGA && e.estado !== EstadoRecepcion.FINALIZADO,
+    );
+    if (atrasados || pendientes.length === 0) {
+      throw new BadRequestException('La orden no está lista para entregar.');
+    }
+    if (!orden.nota_entrega) {
+      throw new BadRequestException('Antes de entregar debe llenar la nota de entrega de la orden.');
+    }
+    return { orden, pendientes };
+  }
+
+  /** Comprueba que la orden se pueda entregar con pago pendiente antes de pedir autorización. */
+  async validarEntregaACredito(ordenId: number, user: any) {
+    const { orden } = await this.pendientesDeEntrega(ordenId);
+    if (!this.puedeGestionarEntrega(user, orden.recibe_responsable_id)) {
+      throw new ForbiddenException('Solo el receptor de la orden puede gestionar la entrega');
+    }
+    if (orden.cliente?.tipo === 'MILITAR') {
+      throw new BadRequestException('Los clientes militares no pagan: entregue la orden directamente.');
+    }
+  }
+
+  /** El Director aprobó el plazo: la orden queda entregada con pago pendiente. */
+  async entregarAutorizada(
+    ordenId: number,
+    plazo: number,
+    personaId: number | null,
+  ) {
+    const { pendientes } = await this.pendientesDeEntrega(ordenId);
+    await this.finalizarEntrega(
+      ordenId,
+      pendientes,
+      'CREDITO',
+      `Crédito a ${plazo} días autorizado por el Director.`,
+      personaId,
+    );
+  }
+
   /** Quién puede llenar la nota: igual que la entrega (receptor o RSEC). */
-  private puedeGestionarEntrega(
+  puedeGestionarEntrega(
     user: any,
     recibeResponsableId: number | null,
   ): boolean {
@@ -1860,6 +1942,11 @@ export class RecepcionEquiposService {
           },
         },
         facturas: { select: { numero: true }, orderBy: { id: 'asc' } },
+        // RF-21: factura de otra orden que también cobra esta.
+        facturas_agrupadas: {
+          where: { factura: { estado: { not: 'ANULADA' } } },
+          select: { factura: { select: { numero: true } } },
+        },
         nota_entrega: { include: { equipos: { orderBy: { orden: 'asc' } } } },
         solicitudes_credito: {
           where: { estado: 'APROBADA' },
@@ -1887,6 +1974,12 @@ export class RecepcionEquiposService {
       }
     }
 
+    const ultima = await this.prisma.solicitudCredito.findFirst({
+      where: { orden_id: ordenId },
+      orderBy: { id: 'desc' },
+      select: { estado: true, plazo_dias: true, observacion: true },
+    });
+
     const sugerencia = {
       numero: '',
       fecha_egreso: new Date().toISOString().slice(0, 10),
@@ -1900,7 +1993,10 @@ export class RecepcionEquiposService {
       envio_ciudad: '',
       envio_guia: '',
       envio_fecha: '',
-      envio_factura_cmee: orden.facturas.map((f) => f.numero).join(', ').slice(0, 50),
+      envio_factura_cmee: [...orden.facturas, ...orden.facturas_agrupadas.map((a) => a.factura)]
+        .map((f) => f.numero)
+        .join(', ')
+        .slice(0, 50),
       cliente_firma_nombre: '',
       cliente_firma_ci: '',
       cmee_firma_nombre: entrega.nombre,
@@ -1970,6 +2066,12 @@ export class RecepcionEquiposService {
       entregada,
       // Plazo del crédito aprobado, si lo hay: habilita "Pago pendiente".
       credito_aprobado: orden.solicitudes_credito[0]?.plazo_dias ?? null,
+      solicitud_pendiente: ultima?.estado === 'PENDIENTE' ? ultima.plazo_dias : null,
+      // Para que Servicio al Cliente vea el motivo y cambie la forma de pago.
+      solicitud_rechazada:
+        ultima?.estado === 'RECHAZADA'
+          ? { plazo_dias: ultima.plazo_dias, observacion: ultima.observacion }
+          : null,
       // RF-14: solo para avisar antes de entregar; no impide la entrega.
       datos_faltantes: orden.cliente ? datosFaltantes(orden.cliente) : [],
       puede_editar:
@@ -2057,6 +2159,12 @@ export class RecepcionEquiposService {
       if (existente) {
         await tx.notaEntregaOrdenEquipo.deleteMany({
           where: { nota_entrega_id: existente.id },
+        });
+        // Cambiar la nota deja sin valor lo firmado y los enlaces enviados.
+        await tx.notaEntregaFirma.deleteMany({ where: { nota_id: existente.id } });
+        await tx.enlaceFirmaNota.updateMany({
+          where: { nota_id: existente.id, usado_en: null, revocado_en: null },
+          data: { revocado_en: new Date() },
         });
         await tx.notaEntregaOrden.update({
           where: { id: existente.id },

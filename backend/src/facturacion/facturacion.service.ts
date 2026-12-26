@@ -25,6 +25,7 @@ import { ResolverAutorizacionCompensacionDto } from './dto/resolver-autorizacion
 import { CreateNotaEntregaDto } from './dto/create-nota-entrega.dto';
 import { repartirComprobante } from './repartir-comprobante';
 import { topeDeOrden, validarTope } from './tope-orden';
+import { ordenOriginal, ordenesAgrupables, repartirValor } from './ordenes-factura';
 import { validarPlazoCredito } from './plazo-credito';
 import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
@@ -40,8 +41,28 @@ const CLIENTE_SELECT = {
   },
 };
 
+/** RF-21: órdenes que la factura cobra además de la principal. */
+const ORDENES_EXTRA = {
+  select: {
+    monto: true,
+    orden: {
+      select: {
+        id: true,
+        orden_trabajo_fisica: true,
+        n_proforma: true,
+        equipos: {
+          orderBy: { id: 'asc' as const },
+          select: { id: true, equipo_descripcion: true, marca: true, modelo: true, codigo_serie: true },
+        },
+      },
+    },
+  },
+  orderBy: { id: 'asc' as const },
+};
+
 const FACTURA_INCLUDE = {
   cliente: CLIENTE_SELECT,
+  ordenes_extra: ORDENES_EXTRA,
   orden_trabajo: {
     select: {
       id: true,
@@ -97,6 +118,7 @@ const PROFORMA_INCLUDE = {
   ordenes_trabajo: {
     select: { id: true, orden_trabajo_fisica: true, fecha_ingreso: true },
   },
+  orden_original: { select: { id: true, orden_trabajo_fisica: true } },
 };
 
 @Injectable()
@@ -147,6 +169,15 @@ export class FacturacionService {
         `La orden ${orden.orden_trabajo_fisica} es sin costo (cliente militar): no se factura.`,
       );
     }
+    const agrupada = await this.prisma.facturaOrdenExtra.findFirst({
+      where: { orden_id: ordenId, factura: { estado: { not: 'ANULADA' } } },
+      select: { factura: { select: { numero: true } } },
+    });
+    if (agrupada) {
+      throw new BadRequestException(
+        `La orden ${orden.orden_trabajo_fisica} ya se facturó junto con otra en la factura ${agrupada.factura.numero}.`,
+      );
+    }
     const incompletos = orden.equipos.filter((e) => e.estado !== 'FINALIZADO');
     if (incompletos.length > 0) {
       const nombres = incompletos
@@ -162,6 +193,37 @@ export class FacturacionService {
       );
     }
     return orden;
+  }
+
+  /**
+   * RF-21: valida las órdenes que se van a cobrar junto con la principal. Deben
+   * ser del mismo cliente, estar entregadas y no tener factura propia.
+   */
+  private async ordenesAAgrupar(
+    principal: { id: number; cliente_id: number } | null,
+    ids: number[] | undefined,
+  ) {
+    if (!ids?.length) return [];
+    if (!principal) {
+      throw new BadRequestException('Para agrupar órdenes, la factura debe partir de una orden.');
+    }
+    const ordenes = [];
+    for (const id of ids) {
+      if (id === principal.id) {
+        throw new BadRequestException('Una orden no puede agruparse consigo misma.');
+      }
+      const orden = await this.validarOrdenFacturable(id);
+      if (orden.cliente_id !== principal.cliente_id) {
+        throw new BadRequestException(
+          `La orden ${orden.orden_trabajo_fisica} es de otro cliente: no se puede facturar junto.`,
+        );
+      }
+      if (await this.prisma.factura.count({ where: { orden_trabajo_id: id, estado: { not: 'ANULADA' } } })) {
+        throw new BadRequestException(`La orden ${orden.orden_trabajo_fisica} ya tiene su propia factura.`);
+      }
+      ordenes.push(orden);
+    }
+    return ordenes;
   }
 
   private n(v: any): number {
@@ -385,6 +447,20 @@ export class FacturacionService {
 
     const { items, datos } = this.validarProforma(dto);
 
+    // RF-21: la adicional cuelga de la orden donde empezó el trabajo.
+    let ordenOriginalId: number | undefined;
+    if (dto.orden_original_id !== undefined) {
+      const orden = await this.prisma.ordenTrabajo.findUnique({
+        where: { id: dto.orden_original_id },
+        select: { cliente_id: true },
+      });
+      if (!orden) throw new NotFoundException('La orden de trabajo original no existe.');
+      if (orden.cliente_id !== dto.cliente_id) {
+        throw new BadRequestException('La proforma adicional debe ser del mismo cliente que la orden.');
+      }
+      ordenOriginalId = await ordenOriginal(this.prisma, dto.orden_original_id);
+    }
+
     // Un número escrito a mano que ya existe no se reintenta: se avisa.
     if (dto.numero) {
       const repetida = await this.prisma.proforma.findUnique({
@@ -407,6 +483,7 @@ export class FacturacionService {
             cliente_id: dto.cliente_id,
             fecha_emision: this.toDate(dto.fecha_emision) ?? new Date(),
             ...datos,
+            orden_original_id: ordenOriginalId,
             items: { create: items },
             // Toda proforma nace EMITIDA; recién al vincularse a una orden de
             // trabajo pasa a ACEPTADA (ver recepcion-equipos.service.ts).
@@ -759,10 +836,52 @@ export class FacturacionService {
           select: { id: true, numero: true, total: true },
           orderBy: { id: 'asc' },
         },
+        // RF-21: factura de otra orden que ya cobra esta.
+        facturas_agrupadas: {
+          where: { factura: { estado: { not: 'ANULADA' } } },
+          select: { factura: { select: { id: true, numero: true, total: true } } },
+        },
       },
     });
     if (!orden) throw new NotFoundException(`Orden de trabajo ${id} no encontrada`);
-    return { ...orden, tope: await topeDeOrden(this.prisma, id) };
+    const { facturas_agrupadas, ...resto } = orden;
+    const agrupadaEn = facturas_agrupadas.map((a) => a.factura);
+    return {
+      ...resto,
+      facturas: [...orden.facturas, ...agrupadaEn],
+      agrupada: agrupadaEn.length > 0,
+      agrupables: agrupadaEn.length > 0 ? [] : await ordenesAgrupables(this.prisma, id),
+      tope: await topeDeOrden(this.prisma, id),
+    };
+  }
+
+  /** RF-21: proformas adicionales del trabajo al que pertenece la orden. */
+  async adicionalesDeOrden(id: number) {
+    const raiz = await ordenOriginal(this.prisma, id);
+    const [original, proformas] = await Promise.all([
+      this.prisma.ordenTrabajo.findUnique({
+        where: { id: raiz },
+        select: { id: true, orden_trabajo_fisica: true, cliente_id: true },
+      }),
+      this.prisma.proforma.findMany({
+        where: { orden_original_id: raiz },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          numero: true,
+          estado: true,
+          monto: true,
+          ordenes_trabajo: { select: { id: true, orden_trabajo_fisica: true } },
+        },
+      }),
+    ]);
+    if (!original) throw new NotFoundException(`Orden de trabajo ${id} no encontrada`);
+    return {
+      raiz: original,
+      // Solo cuando esta orden es una adicional.
+      original: raiz === id ? null : original,
+      proformas: proformas.map((p) => ({ ...p, monto: this.n(p.monto) })),
+    };
   }
 
   async updateProforma(id: number, dto: UpdateProformaDto) {
@@ -822,6 +941,7 @@ export class FacturacionService {
             n_proforma: true,
           },
         },
+        ordenes_extra: ORDENES_EXTRA,
         pagos: { select: { monto: true } },
       },
       orderBy: { fecha_emision: 'desc' },
@@ -861,7 +981,25 @@ export class FacturacionService {
         d.valor_total ?? (d.precio_unitario ?? 0) * (d.cantidad ?? 1),
       equipo_recepcion_id: d.equipo_recepcion_id,
     }));
-    if (ordenFacturable) validarEquiposDeLaOrden(ordenFacturable, detalle);
+    const extras = await this.ordenesAAgrupar(ordenFacturable, dto.ordenes_extra);
+    if (ordenFacturable) {
+      const todas = [ordenFacturable, ...extras];
+      validarEquiposDeLaOrden(
+        {
+          orden_trabajo_fisica: todas.map((o) => o.orden_trabajo_fisica).join(' y '),
+          equipos: todas.flatMap((o) => o.equipos),
+        },
+        detalle,
+      );
+      const sinCobro = extras.find(
+        (o) => !detalle.some((d) => o.equipos.some((e: { id: number }) => e.id === d.equipo_recepcion_id)),
+      );
+      if (sinCobro) {
+        throw new BadRequestException(
+          `La factura no cobra ningún equipo de la orden ${sinCobro.orden_trabajo_fisica}: quítela o agregue sus equipos.`,
+        );
+      }
+    }
 
     const subtotal = dto.subtotal ?? detalle.reduce((s, d) => s + d.valor_total, 0);
     const iva = dto.iva ?? 0;
@@ -870,7 +1008,8 @@ export class FacturacionService {
     const yaFacturada = ordenId
       ? (await this.prisma.factura.count({ where: { orden_trabajo_id: ordenId } })) > 0
       : false;
-    const montoComprobante = yaFacturada
+    // Con órdenes agrupadas el total no se adivina por un solo comprobante.
+    const montoComprobante = yaFacturada || extras.length
       ? 0
       : this.n(ordenFacturable?.monto_comprobante);
     const total =
@@ -881,7 +1020,13 @@ export class FacturacionService {
     const vencimiento = new Date(fechaEmision);
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
-    if (ordenId) await validarTope(this.prisma, ordenId, total);
+    let repartoExtra: { orden_id: number; monto: number }[] = [];
+    if (extras.length) {
+      repartoExtra = await repartirValor(this.prisma, ordenId!, extras.map((o) => o.id), total);
+      for (const o of extras) await validarPlazoCredito(this.prisma, o.id, plazo);
+    } else if (ordenId) {
+      await validarTope(this.prisma, ordenId, total);
+    }
     await validarPlazoCredito(this.prisma, ordenId, plazo);
 
     return this.crearConNumeroUnico(
@@ -913,10 +1058,11 @@ export class FacturacionService {
             fecha_vencimiento: vencimiento,
             notas: dto.notas,
             detalle: { create: detalle },
+            ordenes_extra: { create: repartoExtra },
           },
           include: FACTURA_INCLUDE,
         });
-        if (ordenId && yaFacturada) {
+        if (ordenId && (yaFacturada || extras.length)) {
           await repartirComprobante(this.prisma, ordenId);
           return this.findOneFactura(factura.id);
         }
@@ -930,7 +1076,7 @@ export class FacturacionService {
    * sistema; aquí SOLO se absorbe el XML (SRI) y se guardan los datos.
    */
   async importarXml(
-    dto: { cliente_id: number; plazo_dias?: number; orden_trabajo_id?: number },
+    dto: { cliente_id: number; plazo_dias?: number; orden_trabajo_id?: number; ordenes_extra?: number[] },
     file: Express.Multer.File,
   ) {
     if (!file) throw new BadRequestException('Debe adjuntar el archivo XML de la factura');
@@ -976,8 +1122,15 @@ export class FacturacionService {
     const vencimiento = new Date(fechaEmision);
     vencimiento.setDate(vencimiento.getDate() + plazo);
 
-    if (ordenId) await validarTope(this.prisma, ordenId, datos.total);
-    await validarPlazoCredito(this.prisma, ordenId, dto.plazo_dias ?? datos.plazo_sugerido ?? 30);
+    const extras = await this.ordenesAAgrupar(ordenFacturable, dto.ordenes_extra);
+    let repartoExtra: { orden_id: number; monto: number }[] = [];
+    if (extras.length) {
+      repartoExtra = await repartirValor(this.prisma, ordenId!, extras.map((o) => o.id), datos.total);
+      for (const o of extras) await validarPlazoCredito(this.prisma, o.id, plazo);
+    } else if (ordenId) {
+      await validarTope(this.prisma, ordenId, datos.total);
+    }
+    await validarPlazoCredito(this.prisma, ordenId, plazo);
 
     const guardado = this.guardarArchivo(file, 'facturas', datos.numero);
 
@@ -1024,6 +1177,7 @@ export class FacturacionService {
             valor_total: d.valor_total,
           })),
         },
+        ordenes_extra: { create: repartoExtra },
       },
       include: FACTURA_INCLUDE,
     });
@@ -1031,7 +1185,7 @@ export class FacturacionService {
       const enLaOrden = await this.prisma.factura.count({
         where: { orden_trabajo_id: ordenId },
       });
-      if (enLaOrden > 1) {
+      if (enLaOrden > 1 || extras.length) {
         await repartirComprobante(this.prisma, ordenId);
         return this.findOneFactura(factura.id);
       }
@@ -1063,7 +1217,14 @@ export class FacturacionService {
       dto.estado !== 'ANULADA' &&
       previa.orden_trabajo_id
     ) {
-      await validarTope(this.prisma, previa.orden_trabajo_id, this.n(previa.total));
+      const ids = (previa as any).ordenes_extra.map((e: any) => e.orden.id);
+      // Las órdenes agrupadas no deben haberse facturado mientras estaba anulada.
+      await this.ordenesAAgrupar(await this.validarOrdenFacturable(previa.orden_trabajo_id), ids);
+      if (ids.length) {
+        await repartirValor(this.prisma, previa.orden_trabajo_id, ids, this.n(previa.total));
+      } else {
+        await validarTope(this.prisma, previa.orden_trabajo_id, this.n(previa.total));
+      }
     }
     const data: any = {
       estado: dto.estado,

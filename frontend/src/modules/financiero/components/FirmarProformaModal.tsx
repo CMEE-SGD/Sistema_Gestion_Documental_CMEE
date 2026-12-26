@@ -6,6 +6,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { FileSignature, Loader2, X } from 'lucide-react';
 import api from '../../../core/api/axios';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import {
   generarProformaPdf,
   type ProformaPdfDatos,
@@ -152,16 +153,13 @@ export default function FirmarProformaModal({
             contraseña no salen de este computador.
           </p>
           <div>
-            <label className={labelCls} htmlFor="proforma-p12">
-              Certificado (.p12)
-            </label>
-            <input
-              id="proforma-p12"
-              type="file"
+            <span className={labelCls}>Certificado (.p12)</span>
+            <SelectorArchivo
+              archivo={p12}
+              onChange={setP12}
               accept=".p12,.pfx"
-              disabled={firmando}
-              onChange={(e) => setP12(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm"
+              texto="Elegir certificado (.p12)"
+              className="mt-1 [&>label]:py-3"
             />
           </div>
           <div>

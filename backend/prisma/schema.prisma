@@ -919,6 +919,12 @@ model OrdenTrabajo {
   // Un detalle por cada equipo recibido en esta orden
   equipos EquipoRecepcion[]
 
+  /// RF-21: proformas por equipos extra pedidos sobre esta orden.
+  proformas_adicionales Proforma[] @relation("ProformaAdicional")
+
+  /// Facturas de otra orden que además cobran esta.
+  facturas_agrupadas FacturaOrdenExtra[]
+
   // Facturas originadas cuando todos los equipos de la orden llegan a
   // FINALIZADO (la factura se habilita al completarse la orden).
   facturas Factura[] @relation("FacturaOrdenTrabajo")
@@ -1742,6 +1748,10 @@ model Proforma {
   /// Va en el QR del sello de firma (página pública de verificación).
   codigo_verificacion String @unique @default(cuid()) @db.VarChar(40)
 
+  /// RF-21: en una proforma adicional, la orden donde se pidió el equipo extra.
+  orden_original_id Int?
+  orden_original    OrdenTrabajo? @relation("ProformaAdicional", fields: [orden_original_id], references: [id])
+
   items           ProformaItem[]
   firmas          ProformaFirma[]
   ordenes_trabajo OrdenTrabajo[]
@@ -1750,6 +1760,7 @@ model Proforma {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([cliente_id])
+  @@index([orden_original_id])
   @@map("proformas")
 }
 
@@ -1887,6 +1898,8 @@ model Factura {
 
   detalle                  FacturaDetalle[]
   notas_entrega            NotaEntrega[]
+  /// RF-21: otras órdenes del cliente cobradas en esta misma factura.
+  ordenes_extra            FacturaOrdenExtra[]
   pagos                    Pago[]
   compensaciones           Compensacion[]
   solicitudes_compensacion SolicitudCompensacion[]
@@ -1898,6 +1911,21 @@ model Factura {
   @@index([estado])
   @@index([fecha_vencimiento])
   @@map("facturas")
+}
+
+/// Orden que se cobra junto con la principal de una factura. `monto` es la
+/// parte del total que corresponde a esta orden (para el tope de su proforma).
+model FacturaOrdenExtra {
+  id         Int          @id @default(autoincrement())
+  factura_id Int
+  factura    Factura      @relation(fields: [factura_id], references: [id], onDelete: Cascade)
+  orden_id   Int
+  orden      OrdenTrabajo @relation(fields: [orden_id], references: [id], onDelete: Cascade)
+  monto      Decimal      @db.Decimal(12, 2)
+
+  @@unique([factura_id, orden_id])
+  @@index([orden_id])
+  @@map("factura_ordenes_extra")
 }
 
 model FacturaDetalle {
@@ -2292,6 +2320,8 @@ model NotaEntregaOrden {
   cmee_firma_ci        String? @db.VarChar(20)
 
   equipos NotaEntregaOrdenEquipo[]
+  firmas        NotaEntregaFirma[]
+  enlaces_firma EnlaceFirmaNota[]
 
   creada_por_id Int?
   creada_por    Persona? @relation("PersonaNotaEntregaOrden", fields: [creada_por_id], references: [id])
@@ -2645,6 +2675,45 @@ model EnlaceFirmaOrden {
   @@map("enlaces_firma_orden")
 }
 
+// Firma electrónica de la nota de entrega; cada fila guarda el PDF tal como
+// quedó tras esa firma.
+model NotaEntregaFirma {
+  id      Int              @id @default(autoincrement())
+  nota_id Int
+  nota    NotaEntregaOrden @relation(fields: [nota_id], references: [id], onDelete: Cascade)
+  rol     RolFirmaOrden
+
+  certificado_titular      String @db.VarChar(200)
+  certificado_emisor       String @db.VarChar(200)
+  certificado_numero_serie String @db.VarChar(100)
+  hash_documento           String @db.VarChar(64)
+  pdf                      Bytes
+
+  firmado_por_id Int?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([nota_id, rol])
+  @@map("notas_entrega_firmas")
+}
+
+// Enlace para que el cliente firme la nota sin iniciar sesión.
+model EnlaceFirmaNota {
+  id         Int              @id @default(autoincrement())
+  token_hash String           @unique @db.VarChar(64)
+  nota_id    Int
+  nota       NotaEntregaOrden @relation(fields: [nota_id], references: [id], onDelete: Cascade)
+
+  expira_en         DateTime  @db.Timestamptz
+  usado_en          DateTime? @db.Timestamptz
+  revocado_en       DateTime? @db.Timestamptz
+  intentos_fallidos Int       @default(0) @db.SmallInt
+  creado_por_id     Int?
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([nota_id])
+  @@map("enlaces_firma_nota")
+}
+
 enum EstadoSolicitudCredito {
   PENDIENTE
   APROBADA
@@ -2658,11 +2727,14 @@ model SolicitudCredito {
   orden      OrdenTrabajo           @relation(fields: [orden_id], references: [id], onDelete: Cascade)
   plazo_dias Int
   estado     EstadoSolicitudCredito @default(PENDIENTE)
+  /// Pedida al entregar: al aprobarla, la orden pasa sola a finalizada.
+  al_entregar Boolean @default(false)
 
-  solicitud_ruta      String  @db.VarChar(500)
-  solicitud_nombre    String  @db.VarChar(255)
-  orden_compra_ruta   String  @db.VarChar(500)
-  orden_compra_nombre String  @db.VarChar(255)
+  // Vacíos cuando se pide el plazo de 30 días al entregar: no llevan adjuntos.
+  solicitud_ruta      String? @db.VarChar(500)
+  solicitud_nombre    String? @db.VarChar(255)
+  orden_compra_ruta   String? @db.VarChar(500)
+  orden_compra_nombre String? @db.VarChar(255)
   orden_compra_numero String? @db.VarChar(100)
 
   solicitado_por_id     Int?

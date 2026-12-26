@@ -128,6 +128,8 @@ interface OrdenOrigen {
 
 interface FacturaDetalle extends FacturaResumen {
   orden_trabajo?: OrdenOrigen | null;
+  /** RF-21: otras órdenes cobradas en esta factura, con su parte del total. */
+  ordenes_extra?: { monto: number | string; orden: Omit<OrdenOrigen, 'cliente'> }[];
   detalle: DetalleItem[];
   pagos: PagoDetalle[];
   notas_entrega: NotaEntregaDetalle[];
@@ -456,6 +458,13 @@ export default function DetalleFacturaPage() {
                     valor={factura.orden_trabajo.orden_trabajo_fisica}
                   />
                   <FieldDoc label="Proforma" valor={factura.orden_trabajo.n_proforma || '—'} />
+                  {factura.ordenes_extra?.map((e) => (
+                    <FieldDoc
+                      key={e.orden.id}
+                      label="También cobra"
+                      valor={`OT ${e.orden.orden_trabajo_fisica} · Proforma ${e.orden.n_proforma || '—'} · USD ${Number(e.monto).toFixed(2)}`}
+                    />
+                  ))}
                   {factura.orden_trabajo.cliente.id !== factura.cliente?.id && (
                     <FieldDoc
                       label="Cliente de la orden"
@@ -470,10 +479,13 @@ export default function DetalleFacturaPage() {
           {factura.orden_trabajo && (
             <div className="pt-4">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Equipos de la orden
+                {factura.ordenes_extra?.length ? 'Equipos de las órdenes' : 'Equipos de la orden'}
               </p>
               <ul className="mt-1 list-disc pl-5 text-sm text-slate-800">
-                {factura.orden_trabajo.equipos.map((e) => (
+                {[
+                  ...factura.orden_trabajo.equipos,
+                  ...(factura.ordenes_extra ?? []).flatMap((x) => x.orden.equipos),
+                ].map((e) => (
                   <li key={e.id}>
                     {[
                       e.equipo_descripcion,

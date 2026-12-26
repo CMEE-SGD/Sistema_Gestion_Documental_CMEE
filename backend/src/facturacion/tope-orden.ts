@@ -12,15 +12,29 @@ export async function topeDeOrden(prisma: PrismaService, ordenId: number) {
   const proforma = orden?.proforma;
   if (!proforma || Number(proforma.monto) <= 0) return null;
 
-  const { _sum } = await prisma.factura.aggregate({
-    where: {
-      estado: { not: 'ANULADA' },
-      orden_trabajo: { proforma_id: proforma.id },
-    },
-    _sum: { total: true },
-  });
+  // RF-21: de una factura que agrupa órdenes, a cada proforma le cuenta solo su
+  // parte: el total menos lo de las órdenes agrupadas, o lo agrupado.
+  const sinAnular = { estado: { not: 'ANULADA' as const } };
+  const [propias, agrupadas] = await Promise.all([
+    prisma.factura.findMany({
+      where: { ...sinAnular, orden_trabajo: { proforma_id: proforma.id } },
+      select: { total: true, ordenes_extra: { select: { monto: true } } },
+    }),
+    prisma.facturaOrdenExtra.aggregate({
+      where: { factura: sinAnular, orden: { proforma_id: proforma.id } },
+      _sum: { monto: true },
+    }),
+  ]);
   const valor = Number(proforma.monto);
-  const facturado = Number(_sum.total ?? 0);
+  const facturado =
+    Math.round(
+      (propias.reduce(
+        (s, f) => s + Number(f.total) - f.ordenes_extra.reduce((x, e) => x + Number(e.monto), 0),
+        0,
+      ) +
+        Number(agrupadas._sum.monto ?? 0)) *
+        100,
+    ) / 100;
   return {
     proforma: proforma.numero,
     valor,

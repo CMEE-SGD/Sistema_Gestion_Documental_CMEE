@@ -15,7 +15,18 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AccessGuard } from '../auth/guards/access.guard';
 import { RequireAccess } from '../auth/decorators/access.decorator';
 import { ArchivosCredito, CreditosService } from './creditos.service';
-import { CrearSolicitudCreditoDto, ResolverSolicitudCreditoDto } from './dto/solicitud-credito.dto';
+import {
+  CrearSolicitudCreditoDto,
+  ResolverSolicitudCreditoDto,
+} from './dto/solicitud-credito.dto';
+
+const ADJUNTOS = FileFieldsInterceptor(
+  [
+    { name: 'solicitud', maxCount: 1 },
+    { name: 'orden_compra', maxCount: 1 },
+  ],
+  { limits: { fileSize: 10 * 1024 * 1024 } },
+);
 
 // El Director puede no tener el módulo financiero: listar y resolver no exigen
 // acceso aquí; el servicio comprueba quién es.
@@ -31,21 +42,25 @@ export class CreditosController {
 
   @Post()
   @RequireAccess('Gestion Financiera', 4)
-  @UseInterceptors(
-    FileFieldsInterceptor(
-      [
-        { name: 'solicitud', maxCount: 1 },
-        { name: 'orden_compra', maxCount: 1 },
-      ],
-      { limits: { fileSize: 10 * 1024 * 1024 } },
-    ),
-  )
+  @UseInterceptors(ADJUNTOS)
   crear(
     @Body() dto: CrearSolicitudCreditoDto,
     @UploadedFiles() archivos: ArchivosCredito,
     @Req() req: any,
   ) {
     return this.creditos.crear(dto, archivos, req.user);
+  }
+
+  // La pide quien entrega (Recepción), que no tiene el módulo financiero.
+  @Post('entrega')
+  @RequireAccess('Recepcion Equipos', 4)
+  @UseInterceptors(ADJUNTOS)
+  solicitarEntrega(
+    @Body() dto: CrearSolicitudCreditoDto,
+    @UploadedFiles() archivos: ArchivosCredito,
+    @Req() req: any,
+  ) {
+    return this.creditos.solicitarParaEntrega(dto, archivos, req.user);
   }
 
   @Post(':id/resolver')

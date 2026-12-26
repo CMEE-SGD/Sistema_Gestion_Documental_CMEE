@@ -162,12 +162,18 @@ export default function OrdenesTrabajoPage() {
   const facturaPorOrden = useMemo(() => {
     const mapa = new Map<number, FacturaResumen[]>();
     for (const factura of facturas) {
-      const ordenId = factura.orden_trabajo?.id;
-      if (!ordenId) continue;
-      mapa.set(
-        ordenId,
-        [...(mapa.get(ordenId) ?? []), factura].sort((a, b) => a.id - b.id),
-      );
+      // RF-21: la factura también cuenta para las órdenes que agrupa.
+      const ids = [
+        factura.orden_trabajo?.id,
+        ...(factura.ordenes_extra ?? []).map((e) => e.orden.id),
+      ];
+      for (const ordenId of ids) {
+        if (!ordenId) continue;
+        mapa.set(
+          ordenId,
+          [...(mapa.get(ordenId) ?? []), factura].sort((a, b) => a.id - b.id),
+        );
+      }
     }
     return mapa;
   }, [facturas]);
@@ -310,6 +316,10 @@ export default function OrdenesTrabajoPage() {
                 ordenesFiltradas.map((orden) => {
                   const facturable = esOrdenFacturable(orden);
                   const emitidas = facturaPorOrden.get(orden.id) ?? [];
+                  // Cobrada junto con otra orden: no admite facturas propias.
+                  const agrupada = emitidas.some(
+                    (f) => f.estado !== 'ANULADA' && f.ordenes_extra?.some((e) => e.orden.id === orden.id),
+                  );
                   const rep = estadoRepresentativo(orden);
                   const distintos = new Set(
                     (orden.equipos ?? []).map((e) => e.estado),
@@ -396,7 +406,7 @@ export default function OrdenesTrabajoPage() {
                               {emitidas.length > 1 ? f.numero : 'Facturado'}
                             </Button>
                           ))}
-                          {(emitidas.length === 0 || facturable) && (
+                          {!agrupada && (emitidas.length === 0 || facturable) && (
                             <Button
                               variant="outline"
                               size="sm"

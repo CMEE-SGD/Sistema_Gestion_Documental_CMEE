@@ -1,19 +1,43 @@
-// Página pública (sin sesión) donde el cliente firma la orden de trabajo. Usa
-// fetch y no el cliente axios para no enviar ni afectar ninguna sesión.
+// Página pública (sin sesión) donde el cliente firma la orden de trabajo o la
+// nota de entrega. Usa fetch y no el cliente axios para no enviar ni afectar
+// ninguna sesión.
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Loader2, PenLine } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, PenLine } from 'lucide-react';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import { logoCentro } from '../../../assets';
 import { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } from '../../../shared/utils/ordenTrabajoPdf';
+import { generarNotaEntregaPdf, type NotaEntregaPdfDatos } from '../../../shared/utils/notaEntregaPdf';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
 import { btnPrimarioCls, inputCls, labelCls } from '../../inventario/inventarioUtils';
 
 const API_BASE = (import.meta as any).env.VITE_API_URL;
 
-async function pedir(ruta: string, opciones: RequestInit) {
+const DOCUMENTOS = {
+  orden: {
+    api: 'firma-orden',
+    titulo: 'Firma de orden de trabajo',
+    nombre: 'orden',
+    motivo: 'Orden',
+    accion: 'Entrega cliente',
+    papel: 'como quien entrega los equipos',
+    recuadro: 'Entrega conforme cliente',
+  },
+  nota: {
+    api: 'firma-nota',
+    titulo: 'Firma de nota de entrega',
+    nombre: 'nota de entrega',
+    motivo: 'Nota',
+    accion: 'Recibe cliente',
+    papel: 'como quien recibe los equipos',
+    recuadro: 'Conforme cliente',
+  },
+} as const;
+
+async function pedir(api: string, ruta: string, opciones: RequestInit) {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/publico/firma-orden/${ruta}`, { method: 'POST', ...opciones });
+    res = await fetch(`${API_BASE}/publico/${api}/${ruta}`, { method: 'POST', ...opciones });
   } catch {
     throw new Error('No hay conexión con el sistema. Intente nuevamente.');
   }
@@ -39,10 +63,18 @@ async function posicionSelloCliente(): Promise<PosicionFirma> {
   return posicion!;
 }
 
-export default function FirmarOrdenPublicaPage() {
+/** El de la nota depende de cuántos equipos tiene: se calcula con sus datos. */
+async function posicionSelloNota(nota: NotaEntregaPdfDatos): Promise<PosicionFirma> {
+  let posicion: PosicionFirma | undefined;
+  await generarNotaEntregaPdf(nota, (p) => (posicion = p.CLIENTE));
+  return posicion!;
+}
+
+export default function FirmarOrdenPublicaPage({ tipo = 'orden' }: { tipo?: 'orden' | 'nota' }) {
+  const doc = DOCUMENTOS[tipo];
   const { token = '' } = useParams();
   const [cedula, setCedula] = useState('');
-  const [orden, setOrden] = useState<{ numero: string; firmante: string } | null>(null);
+  const [orden, setOrden] = useState<{ numero: string; firmante: string; nota?: NotaEntregaPdfDatos } | null>(null);
   const [documento, setDocumento] = useState<Uint8Array | null>(null);
   const [vistaUrl, setVistaUrl] = useState('');
   // Dos formas de firmar: aquí con el .p12, o con otro programa (token, firma
@@ -57,6 +89,18 @@ export default function FirmarOrdenPublicaPage() {
 
   useEffect(() => () => { if (vistaUrl) URL.revokeObjectURL(vistaUrl); }, [vistaUrl]);
 
+  // Si el archivo se suelta fuera del recuadro, el navegador lo abriría y se
+  // perdería la página con la cédula ya ingresada.
+  useEffect(() => {
+    const evitar = (e: DragEvent) => e.preventDefault();
+    window.addEventListener('dragover', evitar);
+    window.addEventListener('drop', evitar);
+    return () => {
+      window.removeEventListener('dragover', evitar);
+      window.removeEventListener('drop', evitar);
+    };
+  }, []);
+
   const verPdf = (bytes: Uint8Array) =>
     setVistaUrl(URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' })));
 
@@ -66,8 +110,8 @@ export default function FirmarOrdenPublicaPage() {
     setOcupado(true);
     setError('');
     try {
-      const datos = await (await pedir(`${token}/documento`, conCedula(cedula))).json();
-      const bytes = new Uint8Array(await (await pedir(`${token}/pdf`, conCedula(cedula))).arrayBuffer());
+      const datos = await (await pedir(doc.api, `${token}/documento`, conCedula(cedula))).json();
+      const bytes = new Uint8Array(await (await pedir(doc.api, `${token}/pdf`, conCedula(cedula))).arrayBuffer());
       setOrden(datos);
       setDocumento(bytes);
       verPdf(bytes);
@@ -89,8 +133,8 @@ export default function FirmarOrdenPublicaPage() {
       let pdf: Uint8Array;
       if (modo === 'aqui') {
         const { firmarPdfConP12 } = await import('../../../shared/utils/firmarPdf');
-        pdf = await firmarPdfConP12(documento, p12!, clave, `Orden ${orden.numero} - Entrega cliente`, {
-          posicion: await posicionSelloCliente(),
+        pdf = await firmarPdfConP12(documento, p12!, clave, `${doc.motivo} ${orden.numero} - ${doc.accion}`, {
+          posicion: orden.nota ? await posicionSelloNota(orden.nota) : await posicionSelloCliente(),
         });
       } else {
         pdf = new Uint8Array(await externo!.arrayBuffer());
@@ -98,11 +142,11 @@ export default function FirmarOrdenPublicaPage() {
       const datos = new FormData();
       datos.append('cedula', cedula);
       datos.append('file', new Blob([pdf as BlobPart], { type: 'application/pdf' }), `${orden.numero}.pdf`);
-      await pedir(`${token}/firmar`, { body: datos });
+      await pedir(doc.api, `${token}/firmar`, { body: datos });
       verPdf(pdf);
       setFirmado(true);
     } catch (err) {
-      setError((err as Error).message || 'No se pudo firmar la orden.');
+      setError((err as Error).message || 'No se pudo firmar el documento.');
     } finally {
       setOcupado(false);
       setClave('');
@@ -115,7 +159,7 @@ export default function FirmarOrdenPublicaPage() {
         <div className="flex items-center gap-3">
           <img src={logoCentro} alt="Centro de Metrología del Ejército" className="h-12 w-auto" />
           <div>
-            <h1 className="text-lg font-bold text-slate-800">Firma de orden de trabajo</h1>
+            <h1 className="text-lg font-bold text-slate-800">{doc.titulo}</h1>
             <p className="text-xs text-slate-500">Centro de Metrología del Ejército</p>
           </div>
         </div>
@@ -127,7 +171,7 @@ export default function FirmarOrdenPublicaPage() {
             <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
             <p className="font-semibold text-slate-800">Su firma quedó registrada.</p>
             <a href={vistaUrl} download={`${orden?.numero}.pdf`} className="text-sm text-blue-600 hover:underline">
-              Descargar mi copia de la orden
+              Descargar mi copia
             </a>
             <p className="text-xs text-slate-400">Ya puede cerrar esta página. El enlace no vuelve a funcionar.</p>
           </div>
@@ -138,37 +182,46 @@ export default function FirmarOrdenPublicaPage() {
               <input id="pub-cedula" className={inputCls} inputMode="numeric" autoComplete="off" maxLength={20} value={cedula} onChange={(e) => setCedula(e.target.value)} required />
             </div>
             <button type="submit" disabled={ocupado || !cedula.trim()} className={`${btnPrimarioCls} w-full justify-center`}>
-              {ocupado && <Loader2 className="h-4 w-4 animate-spin" />} Ver la orden
+              {ocupado && <Loader2 className="h-4 w-4 animate-spin" />} Ver la {doc.nombre}
             </button>
           </form>
         ) : (
           <form onSubmit={firmar} className="space-y-4">
             <p className="text-sm text-slate-600">
-              <strong>{orden.firmante}</strong>, usted firma la orden <strong>{orden.numero}</strong> como quien
-              entrega los equipos. Revise el documento y sus condiciones antes de firmar.
+              <strong>{orden.firmante}</strong>, usted firma la {doc.nombre} <strong>{orden.numero}</strong>{' '}
+              {doc.papel}. Revise el documento y sus condiciones antes de firmar.
             </p>
-            <iframe src={vistaUrl} title={`Orden ${orden.numero}`} className="h-96 w-full rounded-md border border-slate-200" />
+            <iframe src={vistaUrl} title={`${doc.motivo} ${orden.numero}`} className="h-96 w-full rounded-md border border-slate-200" />
             <a href={vistaUrl} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:underline">
               Abrir el documento en otra pestaña
             </a>
-            <fieldset className="flex flex-wrap gap-4 text-sm text-slate-700">
+            <fieldset>
               <legend className={labelCls}>¿Cómo va a firmar?</legend>
-              <label className="flex items-center gap-2">
-                <input type="radio" name="modo" checked={modo === 'aqui'} onChange={() => { setModo('aqui'); setError(''); }} />
-                Aquí, con mi archivo .p12
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="radio" name="modo" checked={modo === 'subir'} onChange={() => { setModo('subir'); setError(''); }} />
-                Con otro programa y subo el PDF firmado
-              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {([
+                  ['aqui', 'Aquí mismo', 'Con su archivo de firma .p12'],
+                  ['subir', 'Con otro programa', 'FirmaEC, token o firma en la nube'],
+                ] as const).map(([valor, titulo, ayuda]) => (
+                  <label
+                    key={valor}
+                    className={`cursor-pointer rounded-lg border-2 p-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-blue-500 ${
+                      modo === valor ? 'border-blue-600 bg-blue-50' : 'border-slate-200 hover:border-blue-300'
+                    }`}
+                  >
+                    <input type="radio" name="modo" className="sr-only" checked={modo === valor} onChange={() => { setModo(valor); setError(''); }} />
+                    <span className="block font-semibold text-slate-800">{titulo}</span>
+                    <span className="block text-xs text-slate-500">{ayuda}</span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
 
             {modo === 'aqui' ? (
               <>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
                   <div>
-                    <label className={labelCls} htmlFor="pub-p12">Certificado (.p12) *</label>
-                    <input id="pub-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} />
+                    <span className={labelCls}>Certificado (.p12) *</span>
+                    <SelectorArchivo archivo={p12} onChange={setP12} accept=".p12,.pfx" texto="Elegir mi certificado" />
                   </div>
                   <div>
                     <label className={labelCls} htmlFor="pub-clave">Contraseña del certificado *</label>
@@ -178,25 +231,38 @@ export default function FirmarOrdenPublicaPage() {
                 <p className="text-xs text-slate-400">El certificado y la contraseña no se envían al servidor.</p>
               </>
             ) : (
-              <div className="space-y-3 text-sm text-slate-600">
-                <ol className="list-decimal space-y-1 pl-5">
-                  <li>
-                    <a href={vistaUrl} download={`${orden.numero}.pdf`} className="text-blue-600 hover:underline">
-                      Descargue la orden
+              <ol className="divide-y divide-slate-200 rounded-lg border border-slate-200 text-sm text-slate-600">
+                {[
+                  <>
+                    <p className="font-semibold text-slate-800">Descargue la {doc.nombre}</p>
+                    <a
+                      href={vistaUrl}
+                      download={`${orden.numero}.pdf`}
+                      className="mt-2 inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-4 w-4" /> Descargar PDF
                     </a>
-                    .
+                  </>,
+                  <>
+                    <p className="font-semibold text-slate-800">Fírmela con su programa de firma</p>
+                    <p>
+                      Ponga la firma en el recuadro <strong>«{doc.recuadro}»</strong>. No la imprima ni la guarde
+                      como un PDF nuevo.
+                    </p>
+                  </>,
+                  <>
+                    <p className="mb-2 font-semibold text-slate-800">Suba aquí el archivo firmado</p>
+                    <SelectorArchivo archivo={externo} onChange={setExterno} accept=".pdf,application/pdf" texto="Elegir el PDF firmado" className="[&>label]:py-5" />
+                  </>,
+                ].map((paso, i) => (
+                  <li key={i} className="flex gap-3 p-4">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">{paso}</div>
                   </li>
-                  <li>
-                    Fírmela con su programa de firma (token, firma en la nube, FirmaEC u otro), en el recuadro
-                    «Entrega conforme cliente». No la imprima ni la guarde como un PDF nuevo.
-                  </li>
-                  <li>Suba aquí el archivo firmado.</li>
-                </ol>
-                <div>
-                  <label className={labelCls} htmlFor="pub-pdf">PDF firmado *</label>
-                  <input id="pub-pdf" type="file" accept=".pdf,application/pdf" className={inputCls} onChange={(e) => setExterno(e.target.files?.[0] ?? null)} />
-                </div>
-              </div>
+                ))}
+              </ol>
             )}
             <div className="flex justify-end">
               <button type="submit" disabled={!listo || ocupado} className={btnPrimarioCls}>

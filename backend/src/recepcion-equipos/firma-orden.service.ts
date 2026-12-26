@@ -7,16 +7,16 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 
-const DIAS_VIGENCIA = 7;
-const MAX_INTENTOS = 5;
-const NO_VALIDO = 'El enlace no es válido, ya se usó o venció. Pida uno nuevo.';
+export const DIAS_VIGENCIA = 7;
+export const MAX_INTENTOS = 5;
+export const NO_VALIDO = 'El enlace no es válido, ya se usó o venció. Pida uno nuevo.';
 const TRATAMIENTOS = /^(ing|lic|sr|sra|srta|dr|dra|abg|arq|msc|tec|tnte|cptn|mayo|tcrn|crnl|sgos|cbop|sldo)$/i;
 
-const huella = (t: string) => createHash('sha256').update(t).digest('hex');
-const soloAlfanumerico = (t: string) => t.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+export const huella = (t: string) => createHash('sha256').update(t).digest('hex');
+export const soloAlfanumerico = (t: string) => t.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
 
 /** El nombre escrito puede llevar título o un solo nombre: bastan dos palabras. */
-function exigirTitular(titular: string, nombre: string) {
+export function exigirTitular(titular: string, nombre: string) {
   const palabras = nombre
     .split(/[^\p{L}]+/u)
     .filter((p) => p.length > 2 && !TRATAMIENTOS.test(p));
@@ -66,6 +66,14 @@ export class FirmaOrdenService {
           select: { rol: true, certificado_titular: true, createdAt: true },
           orderBy: { id: 'asc' },
         },
+        nota_entrega: {
+          select: {
+            firmas: {
+              select: { rol: true, certificado_titular: true, createdAt: true },
+              orderBy: { id: 'asc' },
+            },
+          },
+        },
       },
     });
     if (!orden) throw new NotFoundException('Código de verificación no encontrado.');
@@ -74,11 +82,21 @@ export class FirmaOrdenService {
       fecha_ingreso: orden.fecha_ingreso,
       cliente: orden.cliente.nombre,
       equipos: orden._count.equipos,
-      firmas: orden.firmas.map((f) => ({
-        cargo: f.rol === 'CMEE' ? 'Recibe conforme (CMEE)' : 'Entrega conforme (cliente)',
-        certificado_titular: f.certificado_titular,
-        fecha: f.createdAt,
-      })),
+      firmas: [
+        ...orden.firmas.map((f) => ({
+          cargo: f.rol === 'CMEE' ? 'Recibe conforme (CMEE)' : 'Entrega conforme (cliente)',
+          certificado_titular: f.certificado_titular,
+          fecha: f.createdAt,
+        })),
+        ...(orden.nota_entrega?.firmas ?? []).map((f) => ({
+          cargo:
+            f.rol === 'CMEE'
+              ? 'Nota de entrega: entrega conforme (CMEE)'
+              : 'Nota de entrega: conforme (cliente)',
+          certificado_titular: f.certificado_titular,
+          fecha: f.createdAt,
+        })),
+      ],
     };
   }
 

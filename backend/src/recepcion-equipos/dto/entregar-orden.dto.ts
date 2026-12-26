@@ -14,9 +14,10 @@ export class EntregarOrdenDto extends TransicionEstadoDto {
   @IsIn(['CONTADO', 'CREDITO'], { message: 'La condición de pago debe ser CONTADO o CREDITO' })
   condicion_pago?: 'CONTADO' | 'CREDITO';
 
+
+  /** Plazo del pago pendiente. Sin autorización hasta 30 días. */
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El monto sin IVA debe ser un número con hasta 2 decimales' })
-  @Min(0.01, { message: 'El monto sin IVA debe ser mayor a 0' })
-  monto_sin_iva?: number;
+  @IsIn([30, 60, 90, 120], { message: 'El plazo debe ser de 30, 60, 90 o 120 días.' })
+  plazo_dias?: number;
 }
