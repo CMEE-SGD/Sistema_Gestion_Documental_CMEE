@@ -10,6 +10,7 @@ import { btnPrimarioCls, btnSecundarioCls, inputCls, labelCls } from '../inventa
 import { Firmante, opcionFirmante, puedeSerElegido } from '../actas';
 import { Bien, DICTAMEN_LABEL, Prestamo } from '../bienes';
 import { SelectBuscable } from '../../../shared/components/molecules/SelectBuscable';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 
 const CONSULTAS = ['inventario-bienes', 'inventario-bien', 'inventario-prestamos', 'inventario-prestamo', 'inventario-actas-firmantes'];
 
@@ -278,13 +279,26 @@ export function InformeModal({ prestamo, onClose }: { prestamo: Prestamo; onClos
         {area('funcionamiento', 'Funcionamiento')}
         {area('observaciones', 'Observaciones')}
         <div>
-          <label className={labelCls} htmlFor="inf-pdf">Informe en PDF *</label>
-          <input id="inf-pdf" type="file" accept="application/pdf" className={inputCls} onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} required />
+          <span className={labelCls}>Informe en PDF *</span>
+          <SelectorArchivo
+            archivo={archivo}
+            onChange={setArchivo}
+            accept=".pdf,application/pdf"
+            texto="Elegir el informe en PDF"
+            className="mt-1 [&>label]:py-3"
+            required
+          />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelCls} htmlFor="inf-p12">Certificado (.p12) para firmarlo</label>
-            <input id="inf-p12" type="file" accept=".p12,.pfx" className={inputCls} onChange={(e) => setP12(e.target.files?.[0] ?? null)} />
+            <span className={labelCls}>Certificado (.p12) para firmarlo</span>
+            <SelectorArchivo
+              archivo={p12}
+              onChange={setP12}
+              accept=".p12,.pfx"
+              texto="Elegir certificado"
+              className="mt-1"
+            />
           </div>
           <div>
             <label className={labelCls} htmlFor="inf-clave">Contraseña</label>

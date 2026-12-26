@@ -71,7 +71,7 @@ export async function validarEquiposDeLaProforma(
     const quedan = equipo.proforma_item == null ? undefined : libres.get(equipo.proforma_item);
     if (quedan === undefined) {
       throw new BadRequestException(
-        `"${equipo.equipo_descripcion}" no está en la proforma ${numero}. Un equipo extra necesita una proforma adicional.`,
+        `"${equipo.equipo_descripcion}" no está en la proforma ${numero}. Un equipo extra necesita una proforma adicional (botón "Proforma adicional" en el detalle de la orden original).`,
       );
     }
     if (quedan <= 0) {

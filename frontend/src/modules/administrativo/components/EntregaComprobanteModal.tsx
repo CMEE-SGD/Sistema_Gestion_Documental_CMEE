@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../shared/utils/utils';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import { useToast } from '../../../shared/components/molecules/Toast';
 import {
   generarNotaEntregaPdf,
@@ -21,6 +22,7 @@ import {
   type NotaEntregaPdfDatos,
 } from '../../../shared/utils/notaEntregaPdf';
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
+import { descargarNotaFirmada, useFirmasNota } from './FirmaNotaEntrega';
 import AvisoDatosCliente from '../../../shared/components/atoms/AvisoDatosCliente';
 
 interface ComprobanteActual {
@@ -71,13 +73,17 @@ export default function EntregaComprobanteModal({
   // Condición de pago al entregar: paga al retirar (contado) o después (crédito).
   // Los clientes militares no pagan: la orden queda sin costo.
   const [condicion, setCondicion] = useState<CondicionPago>('CONTADO');
-  const [montoSinIva, setMontoSinIva] = useState('');
+  // Pago pendiente: el Director aprueba el plazo antes de que la orden finalice.
+  // Desde 60 días se adjuntan además la solicitud escrita y la orden de compra.
+  const [plazo, setPlazo] = useState(30);
+  const [solicitud, setSolicitud] = useState<File | null>(null);
+  const [ordenCompra, setOrdenCompra] = useState<File | null>(null);
+  const [ordenCompraNumero, setOrdenCompraNumero] = useState('');
 
   const tieneComprobante = !!comprobanteActual?.ruta;
   const montoValido = Number(monto) > 0;
-  const montoSinIvaValido = Number(montoSinIva) > 0;
   const pideComprobante = !clienteMilitar && condicion === 'CONTADO';
-  const pideMontoSinIva = !clienteMilitar && condicion === 'CREDITO';
+  const pagoPendiente = !clienteMilitar && condicion === 'CREDITO';
 
   // Nota de entrega (formato AC1.2.F2-1): obligatoria para entregar. Se llena
   // en una ventana aparte y se imprime para la firma del cliente.
@@ -87,17 +93,25 @@ export default function EntregaComprobanteModal({
     isOpen && accion === 'APROBAR',
   );
   const notaGuardada = !!notaInfo?.nota;
-  // "Pago pendiente" solo se puede usar con un crédito aprobado por el Director.
+  const { data: firmasNota } = useFirmasNota(ordenId, isOpen && accion === 'APROBAR');
+  const notaFirmada = !!firmasNota?.firmas.length;
   const creditoAprobado = notaInfo?.credito_aprobado ?? null;
+  const solicitudPendiente = notaInfo?.solicitud_pendiente ?? null;
+  const solicitudRechazada = notaInfo?.solicitud_rechazada ?? null;
+  const necesitaAutorizacion = pagoPendiente && (creditoAprobado ?? 0) < plazo;
+  const pideAdjuntos = necesitaAutorizacion && plazo > 30;
   const faltaPago =
     (pideComprobante && ((!file && !tieneComprobante) || !montoValido)) ||
-    (pideMontoSinIva && (!montoSinIvaValido || !creditoAprobado));
+    (necesitaAutorizacion && solicitudPendiente != null) ||
+    (pideAdjuntos && (!solicitud || !ordenCompra));
 
   const imprimirNota = async () => {
     if (!notaInfo?.nota) return;
     const ventana = prepararVentanaPdf();
     try {
-      const bytes = await generarNotaEntregaPdf(notaInfo.nota as unknown as NotaEntregaPdfDatos);
+      const bytes = notaFirmada
+        ? await descargarNotaFirmada(ordenId!)
+        : await generarNotaEntregaPdf(notaInfo.nota as unknown as NotaEntregaPdfDatos);
       mostrarPdf(bytes, `nota-de-entrega-${notaInfo.nota.numero}.pdf`, ventana);
     } catch {
       ventana?.close();
@@ -117,7 +131,10 @@ export default function EntregaComprobanteModal({
         comprobanteActual?.monto != null ? String(comprobanteActual.monto) : '',
       );
       setCondicion('CONTADO');
-      setMontoSinIva('');
+      setPlazo(30);
+      setSolicitud(null);
+      setOrdenCompra(null);
+      setOrdenCompraNumero('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, recepcionId]);
@@ -132,9 +149,6 @@ export default function EntregaComprobanteModal({
       if (accion === 'APROBAR') {
         if (!notaGuardada) {
           throw { message: 'Llene la nota de entrega antes de entregar la orden.' };
-        }
-        if (pideMontoSinIva && !montoSinIvaValido) {
-          throw { message: 'Ingrese el monto sin IVA de la orden (mayor a 0).' };
         }
       }
       if (accion === 'APROBAR' && pideComprobante) {
@@ -161,6 +175,28 @@ export default function EntregaComprobanteModal({
         }
       }
 
+      // Pago pendiente sin aprobar: no se entrega todavía, se pide al Director.
+      if (accion === 'APROBAR' && necesitaAutorizacion) {
+        const form = new FormData();
+        form.append('orden_trabajo_id', String(ordenId));
+        form.append('plazo_dias', String(plazo));
+        if (ordenCompraNumero.trim()) form.append('orden_compra_numero', ordenCompraNumero.trim());
+        if (pideAdjuntos) {
+          form.append('solicitud', solicitud!);
+          form.append('orden_compra', ordenCompra!);
+        }
+        const resSol = await fetch(`${API_BASE}/facturacion/creditos/entrega`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+        if (!resSol.ok) {
+          const err = await resSol.json().catch(() => null);
+          throw err ?? { message: `Error HTTP ${resSol.status}` };
+        }
+        return { solicitada: true };
+      }
+
       // 2) Entrega (o rechazo) de la ORDEN COMPLETA: finaliza o devuelve todos
       //    los equipos de una vez en el endpoint a nivel orden. El backend
       //    exige que todos estén en "Listo para entrega" antes de entregar.
@@ -179,7 +215,7 @@ export default function EntregaComprobanteModal({
               ? {
                   condicion_pago: condicion,
                   ...(condicion === 'CREDITO'
-                    ? { monto_sin_iva: Number(montoSinIva) }
+                    ? { plazo_dias: plazo }
                     : {}),
                 }
               : {}),
@@ -192,11 +228,13 @@ export default function EntregaComprobanteModal({
       }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (res: { solicitada?: boolean } | undefined) => {
       queryClient.invalidateQueries({ queryKey: ['bandeja-trabajo'] });
+      queryClient.invalidateQueries({ queryKey: ['nota-entrega', ordenId] });
       toast({
-        message:
-          accion !== 'APROBAR'
+        message: res?.solicitada
+          ? 'Enviado al Director. La orden pasará a finalizada con pago pendiente cuando apruebe el plazo.'
+          : accion !== 'APROBAR'
             ? 'Orden devuelta a revisión del Director.'
             : clienteMilitar
               ? 'Orden entregada sin costo (cliente militar). No se factura.'
@@ -252,8 +290,8 @@ export default function EntregaComprobanteModal({
             <p className="text-sm text-muted-foreground">
               El receptor de la orden debe llenar la nota de entrega e indicar
               cómo paga el cliente: al retirar (con comprobante) o después
-              (pago pendiente, con el monto sin IVA). Los clientes militares no
-              pagan y su orden no se factura.
+              (pago pendiente, que aprueba antes el Director). Los clientes
+              militares no pagan y su orden no se factura.
             </p>
 
             {/* Decisión */}
@@ -308,14 +346,19 @@ export default function EntregaComprobanteModal({
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <CheckCircle className="h-4 w-4 text-emerald-600" />
                       <span>
-                        Nota N.º <strong>{notaInfo?.nota?.numero}</strong> guardada.
+                        Nota N.º <strong>{notaInfo?.nota?.numero}</strong> guardada
+                        {notaFirmada
+                          ? firmasNota!.firmas.length > 1
+                            ? ' y firmada por ambas partes.'
+                            : ' y firmada por el CMEE.'
+                          : ', sin firmas.'}
                       </span>
                       <button
                         type="button"
                         onClick={() => setNotaAbierta(true)}
                         className="rounded-md border border-input bg-background px-2.5 py-1 text-xs font-medium hover:bg-accent"
                       >
-                        Ver / editar
+                        Ver / editar / firmar
                       </button>
                       <button
                         type="button"
@@ -340,6 +383,20 @@ export default function EntregaComprobanteModal({
                 </div>
 
                 <AvisoDatosCliente faltan={notaInfo?.datos_faltantes ?? []} />
+
+                {solicitudPendiente != null && (
+                  <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    Pago pendiente a {solicitudPendiente} días <strong>esperando al Director</strong>.
+                    La orden pasará a finalizada cuando lo apruebe.
+                  </p>
+                )}
+                {solicitudRechazada && (
+                  <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+                    El Director rechazó el pago pendiente a {solicitudRechazada.plazo_dias} días
+                    {solicitudRechazada.observacion ? `: ${solicitudRechazada.observacion}` : ''}.
+                    Cambie el método de pago.
+                  </p>
+                )}
 
                 {clienteMilitar ? (
                   <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700">
@@ -377,33 +434,61 @@ export default function EntregaComprobanteModal({
 
                 {condicion === 'CREDITO' ? (
                   <div>
+                    <label htmlFor="plazo-pago" className="mb-1.5 block text-sm font-medium text-foreground">
+                      Plazo de pago <span className="text-destructive">*</span>
+                    </label>
+                    <select
+                      id="plazo-pago"
+                      value={plazo}
+                      onChange={(e) => setPlazo(Number(e.target.value))}
+                      className="mb-3 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm"
+                    >
+                      {[30, 60, 90, 120].map((d) => (
+                        <option key={d} value={d}>
+                          {d} días
+                        </option>
+                      ))}
+                    </select>
                     {!cargandoNota &&
-                      (creditoAprobado ? (
+                      (!necesitaAutorizacion ? (
                         <p className="mb-3 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                          Crédito a {creditoAprobado} días aprobado por el Director.
+                          Plazo a {creditoAprobado} días ya aprobado por el Director.
                         </p>
-                      ) : (
-                        <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                          Esta orden no tiene un crédito aprobado por el Director. Pida a
-                          Financiero que lo solicite en Gestión Financiera → Créditos.
-                        </p>
+                      ) : solicitudPendiente != null ? null : (
+                        <div className="mb-3 space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                          <p>
+                            Al marcar como entregado se avisa al Director. La orden pasa a finalizada
+                            con pago pendiente cuando apruebe el plazo.
+                          </p>
+                          {pideAdjuntos && (
+                            <>
+                              <SelectorArchivo archivo={solicitud} onChange={setSolicitud} accept=".pdf,.jpg,.jpeg,.png" texto="Solicitud escrita del cliente *" />
+                              <SelectorArchivo archivo={ordenCompra} onChange={setOrdenCompra} accept=".pdf,.jpg,.jpeg,.png" texto="Orden de compra *" />
+                              <input
+                                type="text"
+                                maxLength={100}
+                                placeholder="N.º de orden de compra (opcional)"
+                                aria-label="Número de orden de compra"
+                                value={ordenCompraNumero}
+                                onChange={(e) => setOrdenCompraNumero(e.target.value)}
+                                className="block w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+                              />
+                            </>
+                          )}
+                        </div>
                       ))}
                     <label
                       htmlFor="monto-sin-iva"
                       className="mb-1.5 block text-sm font-medium text-foreground"
                     >
-                      Monto sin IVA (USD) <span className="text-destructive">*</span>
+                      Monto sin IVA (USD)
                     </label>
                     <input
                       id="monto-sin-iva"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      value={montoSinIva}
-                      onChange={(e) => setMontoSinIva(e.target.value)}
-                      className="block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring placeholder:text-muted-foreground"
+                      type="text"
+                      disabled
+                      placeholder="No se ingresa con pago pendiente"
+                      className="block w-full cursor-not-allowed rounded-md border border-input bg-muted px-3 py-2 text-sm text-muted-foreground"
                     />
                     <p className="mt-1 text-xs text-muted-foreground">
                       La orden se archiva como "Pago pendiente". El comprobante se

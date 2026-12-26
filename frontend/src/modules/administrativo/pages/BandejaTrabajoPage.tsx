@@ -48,7 +48,7 @@ import { ofreceProvisional } from '../components/copiaProvisional';
 import { useAltoDisponible } from '../../../shared/utils/useAltoDisponible';
 import CambiarFaseModal from '../components/CambiarFaseModal';
 import FormOrdenTrabajo from '../components/FormOrdenTrabajo';
-import AsignarLaboratorioModal, { type EquipoPorAsignar } from '../components/AsignarLaboratorioModal';
+import OrdenPorAsignar from '../components/AsignarLaboratorios';
 import { esJefeDepartamentoTecnico } from '../components/jefeTecnico';
 import EditarOrdenModal from '../components/EditarOrdenModal';
 import VistaDetalleEquipo from '../components/VistaDetalleEquipo';
@@ -681,7 +681,7 @@ export default function BandejaTrabajoPage() {
   const esDirector = nPuesto.includes('director');
   const esRSEC = nPuesto.includes('responsable servicio al cliente');
   const esJefeTecnico = esJefeDepartamentoTecnico(user);
-  const [porAsignar, setPorAsignar] = useState<EquipoPorAsignar | null>(null);
+  const [ordenPorAsignar, setOrdenPorAsignar] = useState<number | null>(null);
 
   const { data: recepciones, isLoading, error } = useBandejaData();
   const { data: resumen } = useBandejaResumen();
@@ -1342,17 +1342,8 @@ export default function BandejaTrabajoPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              onClick={() => {
-                                const eq = req.orden.equipos.find((e) => e.id === req.id);
-                                setPorAsignar({
-                                  id: req.id,
-                                  descripcion: req.equipo_descripcion,
-                                  detalle: [eq?.marca, eq?.modelo, eq?.codigo_serie].filter(Boolean).join(' · '),
-                                  requerimientos: eq?.requerimientos_calibracion ?? '',
-                                  laboratorioId: req.laboratorio?.id ?? null,
-                                });
-                              }}
-                              title={req.laboratorio ? 'Cambiar laboratorio' : 'Asignar laboratorio'}
+                              onClick={() => setOrdenPorAsignar(req.orden.id)}
+                              title={req.laboratorio ? 'Revisar la orden y cambiar laboratorio' : 'Revisar la orden y asignar laboratorio'}
                             >
                               <FlaskConical className="h-4 w-4" />
                             </Button>
@@ -1635,7 +1626,9 @@ export default function BandejaTrabajoPage() {
         />
       )}
 
-      <AsignarLaboratorioModal equipo={porAsignar} onClose={() => setPorAsignar(null)} />
+      {ordenPorAsignar !== null && (
+        <OrdenPorAsignar ordenId={ordenPorAsignar} onClose={() => setOrdenPorAsignar(null)} />
+      )}
 
       <AsignarTecnicoModal
         open={asignacionTecnico !== null}

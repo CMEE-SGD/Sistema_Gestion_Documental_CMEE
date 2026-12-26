@@ -11,6 +11,7 @@ import ClienteDatosCard, {
 import VistaDetalleEquipo from './VistaDetalleEquipo';
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
 import { urlFoto, type FotoEquipo } from './FotosEquipo';
+import ProformasAdicionales from './ProformasAdicionales';
 import FirmaOrdenTrabajo, { descargarPdfFirmado, useFirmasOrden } from './FirmaOrdenTrabajo';
 
 // ---------------------------------------------------------------------------
@@ -177,13 +178,19 @@ export function formatDate(dateStr: string | null | undefined): string {
 interface Props {
   orden: OrdenTrabajoDetalle;
   onClose: () => void;
+  /** Reemplaza la tabla de equipos (p. ej. para asignar laboratorios). */
+  seccionEquipos?: React.ReactNode;
+  /** Se muestra al principio (p. ej. el valor de la orden, para el Director). */
+  antes?: React.ReactNode;
+  /** Para revisar sin intervenir: no ofrece firmar. */
+  soloLectura?: boolean;
 }
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
-export default function VistaDetalleOrden({ orden, onClose }: Props) {
+export default function VistaDetalleOrden({ orden, onClose, seccionEquipos, antes, soloLectura }: Props) {
   const { cliente, equipos } = orden;
 
   // Clic sobre un equipo dentro de la tabla → detalle de su calibración.
@@ -274,7 +281,9 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
         {/* CONTENIDO */}
         {/* ============================================================== */}
         <div className="flex-1 overflow-auto p-6 space-y-6">
-          <FirmaOrdenTrabajo orden={orden} />
+          {antes}
+          <FirmaOrdenTrabajo orden={orden} soloLectura={soloLectura} />
+          <ProformasAdicionales ordenId={orden.id} soloLectura={soloLectura} />
           {/* ---------------------------------------------------------- */}
           {/* CABECERA — Compact summary grid */}
           {/* ---------------------------------------------------------- */}
@@ -332,6 +341,23 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
                 </span>
               </div>
             </div>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-3 text-sm">
+              {(
+                [
+                  ['Forma de ingreso', orden.forma_ingreso === 'COURIER' ? 'Courier' : orden.forma_ingreso === 'DIRECTO' ? 'Directo' : null],
+                  ['Empresa / guía', [orden.ingreso_empresa, orden.ingreso_guia].filter(Boolean).join(' · ')],
+                  ['Tiempo de entrega estimado', orden.tiempo_entrega_estimado],
+                  ['Recibido por', orden.recibe_responsable ? `${orden.recibe_responsable.nombre} ${orden.recibe_responsable.apellidos}` : null],
+                ] as const
+              ).map(([etiqueta, valor]) =>
+                valor ? (
+                  <div key={etiqueta}>
+                    <span className="block text-xs font-medium text-slate-400 uppercase tracking-wide">{etiqueta}</span>
+                    <span className="font-semibold">{valor}</span>
+                  </div>
+                ) : null,
+              )}
+            </div>
             {orden.observaciones?.trim() && (
               <div className="mt-4 border-t border-slate-200 pt-4">
                 <span className="block text-xs font-medium text-slate-400 uppercase tracking-wide">
@@ -355,6 +381,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
           {/* DETALLE — Excel‑style dense grid */}
           {/* ---------------------------------------------------------- */}
           {/* PATCH: tabla con border-collapse, border-slate-300, padding ajustado */}
+          {seccionEquipos ?? (
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">
               Equipos Recibidos ({equipos.length})
@@ -469,6 +496,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
               </table>
             </div>
           </div>
+          )}
         </div>
       </div>
 
@@ -485,6 +513,7 @@ export default function VistaDetalleOrden({ orden, onClose }: Props) {
         onClose={() => setNotaAbierta(false)}
         ordenId={orden.id}
         ordenFisica={orden.orden_trabajo_fisica}
+        soloLectura={soloLectura}
       />
     </div>
   );

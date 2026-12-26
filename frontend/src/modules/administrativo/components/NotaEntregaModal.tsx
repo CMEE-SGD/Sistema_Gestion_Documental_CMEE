@@ -12,6 +12,7 @@ import {
 } from '../../../shared/utils/notaEntregaPdf';
 
 import CampoFecha from '../../../shared/components/atoms/CampoFecha';
+import FirmaNotaEntrega, { descargarNotaFirmada, useFirmasNota } from './FirmaNotaEntrega';
 // ---------------------------------------------------------------------------
 // Tipos
 // ---------------------------------------------------------------------------
@@ -54,6 +55,10 @@ interface RespuestaNota {
   puede_editar: boolean;
   /** Plazo en días del crédito que aprobó el Director; null si no hay. */
   credito_aprobado: number | null;
+  /** Plazo de la solicitud que espera respuesta del Director; null si no hay. */
+  /** Último plazo rechazado por el Director, con su motivo. */
+  solicitud_rechazada?: { plazo_dias: number; observacion: string | null } | null;
+  solicitud_pendiente: number | null;
   /** Datos que le faltan a la ficha del cliente (RF-14). */
   datos_faltantes: string[];
   nota: (NotaEntregaForm & { id: number }) | null;
@@ -101,13 +106,15 @@ interface Props {
   ordenFisica?: string;
   /** Se llama cuando la nota quedó guardada. */
   onGuardada?: () => void;
+  /** Para revisar sin intervenir: no ofrece firmar. */
+  soloLectura?: boolean;
 }
 
 // ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
 
-export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica, onGuardada }: Props) {
+export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica, onGuardada, soloLectura: soloRevisar }: Props) {
   const queryClient = useQueryClient();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -116,6 +123,12 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
   const [form, setForm] = useState<NotaEntregaForm | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
+  // Cambios sin guardar: no se puede firmar lo que todavía no está en la nota.
+  const [tocado, setTocado] = useState(false);
+  // Una nota firmada queda de solo lectura hasta que se pida modificarla.
+  const [modificando, setModificando] = useState(false);
+  const { data: estadoFirmas } = useFirmasNota(ordenId, isOpen);
+  const firmada = !!estadoFirmas?.firmas.length;
 
   // Al abrir (o llegar los datos) se carga lo guardado o, si no hay nota, la
   // sugerencia prellenada con los datos de la orden.
@@ -127,19 +140,25 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
       equipos: base.equipos.length ? base.equipos : [filaVacia()],
     });
     setErrores({});
+    setTocado(false);
+    setModificando(false);
   }, [isOpen, data]);
 
   if (!isOpen || !ordenId) return null;
 
-  const soloLectura = !!data && !data.puede_editar;
+  const soloLectura = !!data && (!data.puede_editar || (firmada && !modificando));
 
-  const set = <K extends keyof NotaEntregaForm>(campo: K, valor: NotaEntregaForm[K]) =>
+  const set = <K extends keyof NotaEntregaForm>(campo: K, valor: NotaEntregaForm[K]) => {
+    setTocado(true);
     setForm((f) => (f ? { ...f, [campo]: valor } : f));
+  };
 
-  const setEquipo = (i: number, campo: keyof NotaEntregaEquipoForm, valor: string) =>
+  const setEquipo = (i: number, campo: keyof NotaEntregaEquipoForm, valor: string) => {
+    setTocado(true);
     setForm((f) =>
       f ? { ...f, equipos: f.equipos.map((e, j) => (j === i ? { ...e, [campo]: valor } : e)) } : f,
     );
+  };
 
   const validar = (): boolean => {
     if (!form) return false;
@@ -163,6 +182,7 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
     try {
       await api.put(`/recepcion-equipos/orden/${ordenId}/nota-entrega`, form);
       await queryClient.invalidateQueries({ queryKey: claveNotaEntrega(ordenId) });
+      await queryClient.invalidateQueries({ queryKey: ['nota-firmas', ordenId] });
       onGuardada?.();
       return true;
     } catch (err) {
@@ -175,7 +195,11 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
 
   const imprimir = async (datos: NotaEntregaForm, ventana: Window | null = null) => {
     try {
-      const bytes = await generarNotaEntregaPdf(datos as NotaEntregaPdfDatos);
+      // Sin cambios pendientes, una nota firmada se imprime con sus firmas.
+      const bytes =
+        firmada && !modificando
+          ? await descargarNotaFirmada(ordenId)
+          : await generarNotaEntregaPdf(datos as NotaEntregaPdfDatos);
       mostrarPdf(bytes, `nota-de-entrega-${datos.numero}.pdf`, ventana);
     } catch (err) {
       ventana?.close();
@@ -246,7 +270,7 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
               {ordenFisica ? <span className="ml-1 text-muted-foreground">· orden #{ordenFisica}</span> : null}
             </h2>
             <p className="text-xs text-muted-foreground">
-              Formato AC1.2.F2-1. Se llena aquí, se imprime y se firma en papel.
+              Formato AC1.2.F2-1. Se llena aquí y se firma con certificado digital o en papel.
             </p>
           </div>
           <button
@@ -269,10 +293,23 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
         ) : (
           <div className="space-y-6 p-6">
             {soloLectura && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                {data?.entregada
-                  ? 'La orden ya fue entregada: la nota no se puede modificar, pero sí imprimir.'
-                  : 'Solo el receptor de la orden puede modificar la nota; puede consultarla e imprimirla.'}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                <span>
+                  {data?.entregada
+                    ? 'La orden ya fue entregada: la nota no se puede modificar, pero sí imprimir.'
+                    : data?.puede_editar
+                      ? 'La nota está firmada.'
+                      : 'Solo el receptor de la orden puede modificar la nota; puede consultarla e imprimirla.'}
+                </span>
+                {data?.puede_editar && !data.entregada && (
+                  <button
+                    type="button"
+                    onClick={() => setModificando(true)}
+                    className="rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium hover:bg-amber-100"
+                  >
+                    Modificar (se quitan las firmas al guardar)
+                  </button>
+                )}
               </div>
             )}
 
@@ -420,7 +457,7 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
               </div>
             </section>
 
-            {/* Firmas (se firman en papel) */}
+            {/* Nombres y cédulas de las firmas */}
             <section>
               <h3 className="mb-2 text-sm font-semibold">Datos para las firmas</h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -430,6 +467,13 @@ export default function NotaEntregaModal({ isOpen, onClose, ordenId, ordenFisica
                 {campoTexto('cmee_firma_ci', 'Entrega conforme CMEE: C.I.')}
               </div>
             </section>
+
+            {data?.nota &&
+              (tocado ? (
+                <p className="text-sm text-amber-700">Guarde los cambios antes de firmar la nota.</p>
+              ) : (
+                <FirmaNotaEntrega ordenId={ordenId} nota={data.nota as unknown as NotaEntregaPdfDatos} soloLectura={soloRevisar} />
+              ))}
           </div>
         )}
 

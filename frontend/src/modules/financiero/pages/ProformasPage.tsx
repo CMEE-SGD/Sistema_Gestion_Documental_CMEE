@@ -27,6 +27,7 @@ import ProformaFormModal, {
   type NuevaProforma,
 } from '../components/ProformaFormModal';
 import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
+import type { AdicionalesDeOrden } from '../../administrativo/components/ProformasAdicionales';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import {
   detalleItem,
@@ -91,6 +92,8 @@ interface Proforma {
   }[];
   items: (ItemProforma & { id: number })[];
   ordenes_trabajo: { id: number; orden_trabajo_fisica: string }[];
+  /** RF-21: en una adicional, la orden donde se pidió el equipo extra. */
+  orden_original?: { id: number; orden_trabajo_fisica: string } | null;
 }
 
 // Segmentos de estado de la proforma para la barra de filtros.
@@ -163,6 +166,28 @@ export default function ProformasPage() {
       return res.data;
     },
   });
+
+  // RF-21: ?adicional=<orden> abre una proforma nueva enlazada a esa orden.
+  const adicionalParam = searchParams.get('adicional');
+  const { data: adicionalDe } = useQuery({
+    queryKey: ['ordenes-adicionales', Number(adicionalParam)],
+    queryFn: async () =>
+      (await api.get<AdicionalesDeOrden>(`/facturacion/ordenes/${adicionalParam}/adicionales`)).data,
+    enabled: !!adicionalParam,
+  });
+  const clienteAdicional = clientes.find((c) => c.id === adicionalDe?.raiz.cliente_id);
+  const adicional =
+    adicionalParam && adicionalDe && clienteAdicional && puedeCrear
+      ? { orden: adicionalDe.raiz.orden_trabajo_fisica, cliente: clienteAdicional }
+      : undefined;
+  const cerrarNueva = () => {
+    setModalAbierto(false);
+    if (adicionalParam) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('adicional');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -237,7 +262,8 @@ export default function ProformasPage() {
     },
     onSuccess: (creada) => {
       toast({ message: `Proforma ${creada.numero} creada correctamente.` });
-      setModalAbierto(false);
+      cerrarNueva();
+      queryClient.invalidateQueries({ queryKey: ['ordenes-adicionales'] });
       // Se abre su detalle para generar el PDF de inmediato.
       queryClient.setQueryData<Proforma[]>(['proformas'], (previas = []) => [
         creada,
@@ -440,6 +466,11 @@ export default function ProformasPage() {
                     className="font-mono text-xs font-semibold text-foreground transition-colors hover:text-primary hover:underline"
                   >
                     {p.numero}
+                    {p.orden_original && (
+                      <span className="mt-0.5 block text-xs font-normal text-amber-700">
+                        Adicional de OT #{p.orden_original.orden_trabajo_fisica}
+                      </span>
+                    )}
                   </button>
                 </td>
                 <td className="px-3 py-2">{p.cliente?.nombre || '—'}</td>
@@ -553,13 +584,20 @@ export default function ProformasPage() {
         </p>
       )}
 
-      {modalAbierto && (
+      {(modalAbierto || adicional) && !isLoading && (
         <ProformaFormModal
           numerosExistentes={proformas.map((p) => p.numero)}
           clientes={clientes}
           firmantes={firmantesRecientes(proformas)}
-          onClose={() => setModalAbierto(false)}
-          onSubmit={(payload) => crearMutation.mutate(payload)}
+          adicional={adicional}
+          onClose={cerrarNueva}
+          onSubmit={(payload) =>
+            crearMutation.mutate(
+              adicional
+                ? { ...payload, orden_original_id: adicionalDe!.raiz.id }
+                : payload,
+            )
+          }
           guardando={crearMutation.isPending}
         />
       )}
@@ -686,6 +724,11 @@ function ModalDetalleProforma({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-lg font-bold text-primary">
               {proforma.numero}
+              {proforma.orden_original && (
+                <span className="ml-2 text-xs font-normal text-amber-700">
+                  Adicional de OT #{proforma.orden_original.orden_trabajo_fisica}
+                </span>
+              )}
             </span>
             <span className="inline-block rounded border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
               {ESTADO_PROFORMA_LABEL[proforma.estado] ?? proforma.estado}

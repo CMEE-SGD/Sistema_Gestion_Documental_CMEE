@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileSignature, Loader2, Upload, X, XCircle, Eye, EyeOff } from 'lucide-react';
+import { FileSignature, Loader2, X, XCircle, Eye, EyeOff } from 'lucide-react';
 import { cn } from '../../../shared/utils/utils';
 import { FirmaPdfError } from '../../../shared/utils/FirmaPdfError';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../../shared/utils/firma-pdf/pdfEstaCifrado';
 import ErrorBoundary from '../../../shared/components/molecules/ErrorBoundary';
 import { useToast } from '../../../shared/components/molecules/Toast';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
 
 // Carga diferida: pdfjs-dist (~350KB + worker) solo se descarga cuando
@@ -54,7 +55,6 @@ export default function FirmarDigitalModal({
   onSuccess,
 }: Props) {
   const queryClient = useQueryClient();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [accion, setAccion] = useState<Accion | null>(null);
   const [pdfDescargado, setPdfDescargado] = useState<Uint8Array | null>(null);
@@ -208,7 +208,6 @@ export default function FirmarDigitalModal({
     setObservaciones('');
     setPaso('idle');
     setError(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
     onClose();
   };
 
@@ -439,33 +438,15 @@ export default function FirmarDigitalModal({
               <div className="space-y-4">
                 <div className="space-y-3">
                   <div>
-                    <label
-                      htmlFor="p12-file"
-                      className="mb-1.5 block text-sm font-medium text-foreground"
-                    >
+                    <span className="mb-1.5 block text-sm font-medium text-foreground">
                       Certificado (.p12) <span className="text-destructive">*</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={enviando}
-                        className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                      >
-                        <Upload className="h-4 w-4" />
-                        Seleccionar archivo
-                      </button>
-                      <span className="truncate text-sm text-muted-foreground">
-                        {p12File?.name ?? 'Ningún archivo seleccionado'}
-                      </span>
-                    </div>
-                    <input
-                      ref={fileInputRef}
-                      id="p12-file"
-                      type="file"
+                    </span>
+                    <SelectorArchivo
+                      archivo={p12File}
+                      onChange={setP12File}
                       accept=".p12,.pfx"
-                      className="hidden"
-                      onChange={(e) => setP12File(e.target.files?.[0] ?? null)}
+                      texto="Elegir certificado (.p12)"
+                      className="[&>label]:py-3"
                       disabled={enviando}
                     />
                   </div>

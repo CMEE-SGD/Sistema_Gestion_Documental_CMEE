@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, FileSignature, Link2, Loader2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
+import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } from '../../../shared/utils/ordenTrabajoPdf';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
@@ -39,7 +40,14 @@ export async function descargarPdfFirmado(ordenId: number) {
 const botonCls =
   'inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60';
 
-export default function FirmaOrdenTrabajo({ orden }: { orden: Parameters<typeof datosOrdenTrabajoPdf>[0] & { id: number } }) {
+export default function FirmaOrdenTrabajo({
+  orden,
+  soloLectura = false,
+}: {
+  orden: Parameters<typeof datosOrdenTrabajoPdf>[0] & { id: number };
+  /** Muestra quién firmó, sin botones para firmar ni enviar. */
+  soloLectura?: boolean;
+}) {
   const { alert } = useAlert();
   const cache = useQueryClient();
   const { data: estado } = useFirmasOrden(orden.id);
@@ -121,16 +129,16 @@ export default function FirmaOrdenTrabajo({ orden }: { orden: Parameters<typeof 
         {linea('Entrega conforme (cliente)', cliente)}
       </ul>
 
-      {!cmee && (
+      {!soloLectura && !cmee && (
         <div className="flex flex-wrap items-center gap-2">
-          <input type="file" accept=".p12,.pfx" aria-label="Certificado (.p12)" onChange={(e) => setP12(e.target.files?.[0] ?? null)} />
+          <SelectorArchivo archivo={p12} onChange={setP12} accept=".p12,.pfx" texto="Elegir certificado (.p12)" className="flex-1 basis-56" />
           <input
             type="password"
             autoComplete="off"
             placeholder="Contraseña del certificado"
             value={clave}
             onChange={(e) => setClave(e.target.value)}
-            className="rounded-md border border-input bg-background px-3 py-1.5"
+            className="min-w-0 flex-1 basis-56 rounded-md border border-input bg-background px-3 py-2"
           />
           <button type="button" className={botonCls} disabled={!p12 || !clave || ocupado} onClick={() => void firmar()}>
             {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSignature className="h-4 w-4" />}
@@ -139,7 +147,7 @@ export default function FirmaOrdenTrabajo({ orden }: { orden: Parameters<typeof 
         </div>
       )}
 
-      {cmee && (
+      {!soloLectura && cmee && (
         <BotonEnviarCorreo
           documento="orden"
           id={orden.id}
@@ -147,7 +155,7 @@ export default function FirmaOrdenTrabajo({ orden }: { orden: Parameters<typeof 
         />
       )}
 
-      {cmee && !cliente && (
+      {!soloLectura && cmee && !cliente && (
         <div className="space-y-2">
           <button type="button" className={botonCls} disabled={ocupado} onClick={() => void generarEnlace()}>
             {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}

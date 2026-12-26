@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsInt,
   IsNumber,
@@ -49,6 +51,14 @@ export class CreateFacturaDto {
   @IsOptional()
   @IsInt()
   orden_trabajo_id?: number;
+
+  /** RF-21: otras órdenes del cliente que se cobran en esta misma factura. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  ordenes_extra?: number[];
 
   @IsOptional()
   fecha_emision?: string;

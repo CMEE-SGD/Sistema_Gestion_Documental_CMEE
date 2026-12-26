@@ -40,6 +40,8 @@ export interface NuevaProforma {
   firma_jefe_sec: string;
   items: ItemProforma[];
   archivo?: File;
+  /** RF-21: orden original de una proforma adicional. */
+  orden_original_id?: number;
 }
 
 /** Proforma guardada que se abre para editarla. */
@@ -89,6 +91,16 @@ const DATOS_VACIOS = {
   email: '',
 };
 
+/** Los datos de la ficha del cliente que se copian en la proforma. */
+const datosDe = (c: ClienteProforma | undefined) => ({
+  representante: c?.representante ?? '',
+  direccion: c?.direccion ?? '',
+  ruc: c?.ruc ?? '',
+  telefono: c?.telefono ?? '',
+  fax: '',
+  email: c?.email ?? '',
+});
+
 const itemVacio = (clave: number): ItemForm => ({
   clave,
   cantidad: '1',
@@ -128,6 +140,7 @@ export default function ProformaFormModal({
   firmantes,
   numerosExistentes = [],
   inicial,
+  adicional,
   onClose,
   onSubmit,
   guardando,
@@ -139,6 +152,8 @@ export default function ProformaFormModal({
   numerosExistentes?: string[];
   /** Si se indica, el formulario edita esa proforma en lugar de crear una. */
   inicial?: ProformaEditable;
+  /** RF-21: proforma nueva por un equipo extra pedido sobre una orden. */
+  adicional?: { orden: string; cliente: ClienteProforma };
   onClose: () => void;
   onSubmit: (payload: NuevaProforma) => void;
   guardando: boolean;
@@ -147,7 +162,9 @@ export default function ProformaFormModal({
   const [sugerido] = useState(() => siguienteNumero(numerosExistentes));
   const [numero, setNumero] = useState(inicial?.numero ?? sugerido);
   const [fecha, setFecha] = useState(() => inicial?.fecha_emision.slice(0, 10) ?? hoy());
-  const [clienteId, setClienteId] = useState<number | ''>(inicial?.cliente_id ?? '');
+  const [clienteId, setClienteId] = useState<number | ''>(
+    inicial?.cliente_id ?? adicional?.cliente.id ?? '',
+  );
   // Al editar se parte de lo guardado en la proforma, no de la ficha actual.
   const [datos, setDatos] = useState(() =>
     inicial
@@ -159,7 +176,9 @@ export default function ProformaFormModal({
           fax: inicial.fax ?? '',
           email: inicial.email ?? '',
         }
-      : DATOS_VACIOS,
+      : adicional
+        ? datosDe(adicional.cliente)
+        : DATOS_VACIOS,
   );
   const [items, setItems] = useState<ItemForm[]>(() =>
     inicial?.items.length
@@ -182,7 +201,7 @@ export default function ProformaFormModal({
     inicial?.firma_servicio_cliente ?? firmantes.servicio_cliente,
   );
   const [firmaJefe, setFirmaJefe] = useState(inicial?.firma_jefe_sec ?? firmantes.jefe_sec);
-  const clienteFijo = (inicial?.ordenes_trabajo.length ?? 0) > 0;
+  const clienteFijo = adicional !== undefined || (inicial?.ordenes_trabajo.length ?? 0) > 0;
   const [archivo, setArchivo] = useState<File | null>(null);
   const [recienCreado, setRecienCreado] = useState<ClienteProforma | null>(null);
   const [clienteModalOpen, setClienteModalOpen] = useState(false);
@@ -199,14 +218,7 @@ export default function ProformaFormModal({
   // esta proforma sin tocar la ficha del cliente.
   const elegirCliente = (c: ClienteProforma | undefined) => {
     setClienteId(c?.id ?? '');
-    setDatos({
-      representante: c?.representante ?? '',
-      direccion: c?.direccion ?? '',
-      ruc: c?.ruc ?? '',
-      telefono: c?.telefono ?? '',
-      fax: '',
-      email: c?.email ?? '',
-    });
+    setDatos(datosDe(c));
   };
 
   const handleClienteCreado = (cliente: ClienteInstitucionalCreado) => {
@@ -275,7 +287,11 @@ export default function ProformaFormModal({
         <div className="w-[95vw] max-w-4xl rounded-xl border border-border bg-white shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-5 py-3">
             <h3 className="flex items-center gap-2 text-base font-semibold">
-              <FileText className="h-4 w-4" /> {inicial ? 'Editar proforma' : 'Nueva proforma'}
+              <FileText className="h-4 w-4" /> {inicial
+                ? 'Editar proforma'
+                : adicional
+                  ? `Proforma adicional de la OT #${adicional.orden}`
+                  : 'Nueva proforma'}
               <span className="text-xs font-normal text-muted-foreground">AC1.1.F3-2</span>
             </h3>
             <button
@@ -329,7 +345,13 @@ export default function ProformaFormModal({
                 <select
                   aria-label="Cliente"
                   disabled={clienteFijo}
-                  title={clienteFijo ? 'Tiene órdenes de trabajo vinculadas' : undefined}
+                  title={
+                    clienteFijo
+                      ? adicional
+                        ? 'El cliente de la orden original'
+                        : 'Tiene órdenes de trabajo vinculadas'
+                      : undefined
+                  }
                   className={inputCls}
                   value={clienteId}
                   onChange={(e) =>

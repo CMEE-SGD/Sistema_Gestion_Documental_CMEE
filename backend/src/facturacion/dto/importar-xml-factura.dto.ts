@@ -1,5 +1,5 @@
-import { IsInt, IsOptional } from 'class-validator';
-import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 
 /**
  * Cuerpo del multipart al importar el XML de la factura electrónica que emite
@@ -28,4 +28,13 @@ export class ImportarXmlFacturaDto {
   @Type(() => Number)
   @IsInt()
   plazo_dias?: number;
+
+  /** RF-21: otras órdenes cobradas en la factura, como "12,15". */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean).map(Number) : value))
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  ordenes_extra?: number[];
 }

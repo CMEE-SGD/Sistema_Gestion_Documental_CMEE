@@ -158,6 +158,7 @@ const AppContenido = () => {
         <Route path="/verificar-proforma/:codigo" element={<VerificarProformaPage />} />
         <Route path="/verificar-orden/:codigo" element={<VerificarOrdenPage />} />
         <Route path="/firmar-orden/:token" element={<FirmarOrdenPublicaPage />} />
+        <Route path="/firmar-nota/:token" element={<FirmarOrdenPublicaPage tipo="nota" />} />
         <Route path="/firmar-acta/:token" element={<FirmarActaPublicaPage />} />
         <Route path="/verificar-acta/:codigo" element={<VerificarActaPage />} />
 

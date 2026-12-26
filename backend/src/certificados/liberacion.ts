@@ -13,6 +13,11 @@ export async function originalLiberado(prisma: PrismaService, ordenId: number): 
       cliente: { select: { tipo: true } },
       solicitudes_credito: { where: { estado: 'APROBADA' }, select: { id: true }, take: 1 },
       facturas: { where: { estado: { not: 'ANULADA' } }, select: { estado: true } },
+      // RF-21: facturas de otra orden que también cobran esta.
+      facturas_agrupadas: {
+        where: { factura: { estado: { not: 'ANULADA' } } },
+        select: { factura: { select: { estado: true } } },
+      },
     },
   });
   if (!orden) return false;
@@ -23,7 +28,8 @@ export async function originalLiberado(prisma: PrismaService, ordenId: number): 
   if (orden.solicitudes_credito.length > 0) return true;
   // Cobro registrado en Financiero: todas sus facturas pagadas y, si la orden
   // se factura por partes, ya facturado todo su valor.
-  if (orden.facturas.length === 0 || orden.facturas.some((f) => f.estado !== 'PAGADA')) {
+  const facturas = [...orden.facturas, ...orden.facturas_agrupadas.map((a) => a.factura)];
+  if (facturas.length === 0 || facturas.some((f) => f.estado !== 'PAGADA')) {
     return false;
   }
   const tope = await topeDeOrden(prisma, ordenId);

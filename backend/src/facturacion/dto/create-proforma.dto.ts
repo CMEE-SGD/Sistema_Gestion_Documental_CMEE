@@ -18,6 +18,8 @@ export class CreateProformaDto {
   /** Número de proforma; si se omite se genera SAC-NNNN-CMEE-<año>. */
   numero?: string;
   cliente_id: number;
+  /** RF-21: orden donde se pidió el equipo extra (proforma adicional). */
+  orden_original_id?: number;
   fecha_emision?: string;
   representante?: string;
   direccion?: string;
