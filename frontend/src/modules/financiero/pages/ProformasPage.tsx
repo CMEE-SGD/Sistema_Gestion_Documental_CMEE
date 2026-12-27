@@ -29,6 +29,7 @@ import ProformaFormModal, {
 import FirmarProformaModal, { ROL_FIRMA_LABEL } from '../components/FirmarProformaModal';
 import type { AdicionalesDeOrden } from '../../administrativo/components/ProformasAdicionales';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
+import FirmaFisica, { useFirmaFisica } from '../../../shared/components/molecules/FirmaFisica';
 import {
   detalleItem,
   generarProformaPdf,
@@ -675,6 +676,7 @@ function ModalDetalleProforma({
   const [firmando, setFirmando] = useState(false);
   const queryClient = useQueryClient();
   const firmas = proforma.firmas ?? [];
+  const { data: fisica } = useFirmaFisica('proforma', proforma.id);
   const firmaDe = (rol: RolFirmaProforma) => firmas.find((f) => f.rol === rol);
   // Primero firma Servicio al Cliente y después el Jefe del SEC y REM.
   const siguiente = (['SERVICIO_CLIENTE', 'JEFE_SEC'] as const).find((r) => !firmaDe(r));
@@ -829,6 +831,8 @@ function ModalDetalleProforma({
                               <CheckCircle2 className="h-4 w-4" />
                               {hecha.certificado_titular} · {fmtFecha(hecha.createdAt)}
                             </span>
+                          ) : fisica ? (
+                            <span className="font-semibold text-emerald-700">En el documento en físico</span>
                           ) : (
                             <span className="text-muted-foreground">
                               Pendiente{nombreDe(rol) && `: ${nombreDe(rol)}`}
@@ -838,6 +842,11 @@ function ModalDetalleProforma({
                       );
                     })}
                   </ul>
+                  {proforma.estado !== 'CANCELADA' && (
+                    <div className="mt-2">
+                      <FirmaFisica tipo="proforma" id={proforma.id} />
+                    </div>
+                  )}
                 </dd>
               </div>
             )}

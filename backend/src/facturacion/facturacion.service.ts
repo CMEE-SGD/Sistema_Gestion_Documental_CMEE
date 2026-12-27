@@ -29,6 +29,7 @@ import { ordenOriginal, ordenesAgrupables, repartirValor } from './ordenes-factu
 import { validarPlazoCredito } from './plazo-credito';
 import { comprobarPdfFirmado, titularCoincide } from '../inventario/firma-acta';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
+import { firmadosEnFisico } from '../firmas-fisicas/documentos-firmados';
 
 const CLIENTE_SELECT = {
   select: {
@@ -634,6 +635,9 @@ export class FacturacionService {
         },
         include: PROFORMA_INCLUDE,
       }),
+      this.prisma.documentoFirmadoFisico.deleteMany({
+        where: { tipo: 'PROFORMA', referencia_id: id },
+      }),
       // La orden guarda una copia del número: se mantiene igual.
       this.prisma.ordenTrabajo.updateMany({
         where: { proforma_id: id },
@@ -779,7 +783,8 @@ export class FacturacionService {
       include: PROFORMA_INCLUDE,
       orderBy: { fecha_emision: 'desc' },
     });
-    return proformas.map((p) => this.presentarProforma(p));
+    const fisicas = await firmadosEnFisico(this.prisma, 'PROFORMA', proformas.map((p) => p.id));
+    return proformas.map((p) => ({ ...this.presentarProforma(p), firma_fisica: fisicas.has(p.id) }));
   }
 
   async findOneProforma(id: number) {

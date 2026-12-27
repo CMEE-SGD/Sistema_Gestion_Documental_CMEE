@@ -5,6 +5,8 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { CertificadosController } from './certificados.controller';
 import { CertificadosService } from './certificados.service';
+import { AvisoCalibradoService } from '../correo/aviso-calibrado.service';
+import { CorreoService } from '../correo/correo.service';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
 
@@ -34,6 +36,6 @@ if (!fs.existsSync(UPLOAD_DIR)) {
     }),
   ],
   controllers: [CertificadosController],
-  providers: [CertificadosService],
+  providers: [CertificadosService, CorreoService, AvisoCalibradoService],
 })
 export class CertificadosModule {}

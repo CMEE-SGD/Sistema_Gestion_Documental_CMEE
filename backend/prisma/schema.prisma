@@ -2768,7 +2768,7 @@ model FotoEquipo {
 /// Registro de cada documento enviado por correo a un cliente (RF-03).
 model EnvioCorreo {
   id             Int      @id @default(autoincrement())
-  /// PROFORMA, ORDEN, FIRMA_ORDEN, CERTIFICADO o FACTURA.
+  /// PROFORMA, ORDEN, FIRMA_ORDEN, CERTIFICADO, FACTURA o AVISO_LISTO.
   tipo           String   @db.VarChar(20)
   referencia_id  Int
   documento      String   @db.VarChar(255)
@@ -2778,4 +2778,21 @@ model EnvioCorreo {
 
   @@index([tipo, referencia_id])
   @@map("envios_correo")
+}
+
+/// Documento firmado a mano y escaneado; vale como firmado por todos. Editar
+/// el documento lo borra, igual que las firmas electrónicas.
+model DocumentoFirmadoFisico {
+  id                Int      @id @default(autoincrement())
+  /// PROFORMA (referencia: proforma), ORDEN o NOTA (referencia: orden de trabajo).
+  tipo              String   @db.VarChar(10)
+  referencia_id     Int
+  contenido         Bytes
+  mime              String   @db.VarChar(30)
+  nombre_original   String   @db.VarChar(255)
+  registrado_por_id Int?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([tipo, referencia_id])
+  @@map("documentos_firmados_fisicos")
 }

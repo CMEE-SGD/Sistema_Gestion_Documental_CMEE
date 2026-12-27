@@ -11,6 +11,7 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
+import { personasServicioAlCliente } from '../common/helpers/servicio-al-cliente';
 import {
   CrearSolicitudCreditoDto,
   ResolverSolicitudCreditoDto,
@@ -129,18 +130,6 @@ export class CreditosService {
       ruta: `/uploads/financiero/creditos/${nombre}`,
       original: decodificarNombreArchivo(file.originalname),
     };
-  }
-
-  /** Puesto "Responsable Servicio al Cliente": quien vuelve a ver un rechazo. */
-  private async servicioAlCliente() {
-    const puestos = await this.prisma.personaPuesto.findMany({
-      where: {
-        activo: true,
-        puesto: { nombre: { contains: 'servicio al cliente', mode: 'insensitive' } },
-      },
-      select: { persona_id: true },
-    });
-    return puestos.map((p) => p.persona_id);
   }
 
   /** Pago pendiente pedido al entregar la orden (cualquier plazo). */
@@ -264,7 +253,9 @@ export class CreditosService {
     if (rechazoDeEntrega) {
       entrega = `Motivo: ${observacion}. Cambie el método de pago para entregar la orden.`;
     }
-    const destinatarios = new Set<number>(rechazoDeEntrega ? await this.servicioAlCliente() : []);
+    const destinatarios = new Set<number>(
+      rechazoDeEntrega ? await personasServicioAlCliente(this.prisma) : [],
+    );
     if (solicitud.solicitado_por_id) destinatarios.add(solicitud.solicitado_por_id);
     for (const personaId of destinatarios) {
       await this.notificaciones.crear(
