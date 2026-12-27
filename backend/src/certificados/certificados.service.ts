@@ -19,6 +19,7 @@ import { decodificarNombreArchivo } from '../common/helpers/encoding';
 import { contarFirmasArchivo, contarFirmasPdf, firmasEnEtapa } from './firmas-por-etapa';
 import { marcarProvisional } from './marca-provisional';
 import { originalLiberado } from './liberacion';
+import { AvisoCalibradoService } from '../correo/aviso-calibrado.service';
 
 function conNumeroFormateado<
   T extends { numero_certificado: number; fecha_subida: Date },
@@ -69,6 +70,7 @@ export class CertificadosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificacionesService: NotificacionesService,
+    private readonly avisoCalibrado: AvisoCalibradoService,
   ) {}
 
   // Un solo PDF por equipo: el laboratorio entrega el reporte y el
@@ -355,6 +357,11 @@ export class CertificadosService {
       },
       estadoNuevo,
     );
+    // Aprobó el Director: si era el último equipo, se avisa al cliente. Sin
+    // esperar, para que un servidor de correo lento no frene la firma.
+    if (estadoNuevo === EstadoRecepcion.LISTO_PARA_ENTREGA) {
+      void this.avisoCalibrado.alAprobar(equipo.id);
+    }
   }
 
   /**
