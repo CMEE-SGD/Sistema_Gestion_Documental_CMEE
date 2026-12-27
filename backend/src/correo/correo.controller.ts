@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Param,
@@ -13,6 +14,7 @@ import { AccessGuard } from '../auth/guards/access.guard';
 import { RequireAccess } from '../auth/decorators/access.decorator';
 import { CorreoService } from './correo.service';
 import { EnviosService, TIPOS_ENVIO, TipoEnvio } from './envios.service';
+import { EnviarCorreoDto } from './dto/enviar-correo.dto';
 
 const RECEPCION = { app: 'Recepcion Equipos', level: 3 };
 const FINANCIERO = { app: 'Gestion Financiera', level: 4 };
@@ -45,27 +47,64 @@ export class CorreoController {
     return this.envios.prueba();
   }
 
+  @Get('proforma/:id/vista')
+  @RequireAccess([RECEPCION, FINANCIERO])
+  vistaProforma(@Param('id', ParseIntPipe) id: number) {
+    return this.envios.vista('proforma', id);
+  }
+
   @Post('proforma/:id')
   @RequireAccess([RECEPCION, FINANCIERO])
-  proforma(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.envios.proforma(id, persona(req));
+  proforma(@Param('id', ParseIntPipe) id: number, @Body() dto: EnviarCorreoDto, @Req() req: any) {
+    return this.envios.enviar('proforma', id, persona(req), dto);
+  }
+
+  @Get('orden/:id/vista')
+  @RequireAccess([RECEPCION])
+  vistaOrden(@Param('id', ParseIntPipe) id: number) {
+    return this.envios.vista('orden', id);
   }
 
   @Post('orden/:id')
   @RequireAccess([RECEPCION])
-  orden(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.envios.orden(id, persona(req));
+  orden(@Param('id', ParseIntPipe) id: number, @Body() dto: EnviarCorreoDto, @Req() req: any) {
+    return this.envios.enviar('orden', id, persona(req), dto);
+  }
+
+  @Get('certificado/:id/vista')
+  @RequireAccess([RECEPCION])
+  vistaCertificado(@Param('id', ParseIntPipe) id: number) {
+    return this.envios.vista('certificado', id);
   }
 
   @Post('certificado/:id')
   @RequireAccess([RECEPCION])
-  certificado(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.envios.certificado(id, persona(req));
+  certificado(@Param('id', ParseIntPipe) id: number, @Body() dto: EnviarCorreoDto, @Req() req: any) {
+    return this.envios.enviar('certificado', id, persona(req), dto);
+  }
+
+  @Get('certificados/:id/vista')
+  @RequireAccess([RECEPCION])
+  vistaCertificados(@Param('id', ParseIntPipe) id: number) {
+    return this.envios.vista('certificados', id);
+  }
+
+  /** `id` es el de la orden de trabajo. */
+  @Post('certificados/:id')
+  @RequireAccess([RECEPCION])
+  certificados(@Param('id', ParseIntPipe) id: number, @Body() dto: EnviarCorreoDto, @Req() req: any) {
+    return this.envios.enviar('certificados', id, persona(req), dto);
+  }
+
+  @Get('factura/:id/vista')
+  @RequireAccess([FINANCIERO])
+  vistaFactura(@Param('id', ParseIntPipe) id: number) {
+    return this.envios.vista('factura', id);
   }
 
   @Post('factura/:id')
   @RequireAccess([FINANCIERO])
-  factura(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.envios.factura(id, persona(req));
+  factura(@Param('id', ParseIntPipe) id: number, @Body() dto: EnviarCorreoDto, @Req() req: any) {
+    return this.envios.enviar('factura', id, persona(req), dto);
   }
 }

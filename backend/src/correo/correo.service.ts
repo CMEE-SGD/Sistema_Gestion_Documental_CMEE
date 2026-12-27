@@ -9,6 +9,8 @@ import {
 import { createTransport } from 'nodemailer';
 
 export interface Adjunto {
+  /** Id del certificado, cuando el adjunto es uno: permite renombrarlo. */
+  id?: number;
   nombre: string;
   contenido: Buffer;
 }
@@ -80,7 +82,7 @@ export class CorreoService {
           .filter(Boolean)
           .join('\n\n'),
         html:
-          parrafos.map((p) => `<p>${escapar(p)}</p>`).join('') +
+          parrafos.map((p) => `<p>${escapar(p).replace(/\n/g, '<br>')}</p>`).join('') +
           (enlace ? `<p><a href="${escapar(enlace.url)}">${escapar(enlace.texto)}</a></p>` : '') +
           `<p style="color:#555">${escapar(cierre).replace('\n', '<br>')}</p>`,
         attachments: mensaje.adjuntos?.map((a) => ({ filename: a.nombre, content: a.contenido })),

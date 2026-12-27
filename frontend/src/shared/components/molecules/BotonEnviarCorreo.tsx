@@ -6,6 +6,7 @@ import { Loader2, Mail } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from './AlertModal';
 import { useToast } from './Toast';
+import VentanaCorreo, { type TextoCorreo, type VistaCorreo } from './VentanaCorreo';
 
 interface Envio {
   documento: string;
@@ -14,7 +15,8 @@ interface Envio {
 }
 
 interface Props {
-  documento: 'proforma' | 'orden' | 'certificado' | 'factura';
+  /** En `certificados` (todos los de una orden) el id es el de la orden. */
+  documento: 'proforma' | 'orden' | 'certificado' | 'certificados' | 'factura';
   id: number;
   etiqueta?: string;
   /** Solo el icono y sin historial, para las tablas. */
@@ -26,6 +28,8 @@ const HISTORIAL = {
   proforma: ['PROFORMA'],
   orden: ['ORDEN', 'FIRMA_ORDEN'],
   certificado: ['CERTIFICADO'],
+  // Cada certificado queda en su propio historial.
+  certificados: [],
   factura: ['FACTURA'],
 };
 
@@ -33,13 +37,14 @@ const botonCls =
   'inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-accent disabled:opacity-60';
 
 export default function BotonEnviarCorreo({ documento, id, etiqueta = 'Enviar por correo', compacto, className }: Props) {
-  const { alert, confirm } = useAlert();
+  const { alert } = useAlert();
   const { toast } = useToast();
   const cache = useQueryClient();
-  const [enviando, setEnviando] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [vista, setVista] = useState<VistaCorreo | null>(null);
 
   const { data: ultimo } = useQuery({
-    enabled: !compacto,
+    enabled: !compacto && HISTORIAL[documento].length > 0,
     queryKey: ['envios-correo', documento, id],
     queryFn: async () => {
       const listas = await Promise.all(
@@ -53,26 +58,40 @@ export default function BotonEnviarCorreo({ documento, id, etiqueta = 'Enviar po
     },
   });
 
-  const enviar = async () => {
-    const acepta = await confirm({
-      title: 'Enviar por correo',
-      message: 'Se enviará al correo registrado del cliente. ¿Continuar?',
-    });
-    if (!acepta) return;
-    setEnviando(true);
+  // Primero se muestra el correo redactado; se envía desde esa ventana.
+  const revisar = async () => {
+    setCargando(true);
     try {
       // Sin redirigir a /403: se avisa aquí mismo.
-      const res = await api.post<Envio & { message?: string }>(`/correo/${documento}/${id}`, {}, { validateStatus: () => true });
+      const res = await api.get<VistaCorreo & { message?: string }>(`/correo/${documento}/${id}/vista`, {
+        validateStatus: () => true,
+      });
       if (res.status >= 400) {
-        await alert({ message: res.data?.message || 'No se pudo enviar el correo.' });
+        await alert({ message: res.data?.message || 'No se pudo preparar el correo.' });
         return;
       }
+      setVista(res.data);
+    } catch {
+      await alert({ message: 'No se pudo preparar el correo. Revise su conexión.' });
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const enviar = async (texto: TextoCorreo) => {
+    try {
+      const res = await api.post<Envio & { message?: string | string[] }>(`/correo/${documento}/${id}`, texto, {
+        validateStatus: () => true,
+      });
+      if (res.status >= 400) {
+        return [res.data?.message ?? 'No se pudo enviar el correo.'].flat().join(' ');
+      }
+      setVista(null);
       toast({ message: `Enviado a ${res.data.destinatario}.` });
       await cache.invalidateQueries({ queryKey: ['envios-correo', documento, id] });
+      return null;
     } catch {
-      await alert({ message: 'No se pudo enviar el correo. Revise su conexión.' });
-    } finally {
-      setEnviando(false);
+      return 'No se pudo enviar el correo. Revise su conexión.';
     }
   };
 
@@ -81,15 +100,15 @@ export default function BotonEnviarCorreo({ documento, id, etiqueta = 'Enviar po
       <button
         type="button"
         className={compacto ? `${botonCls} !px-2 !py-1.5` : botonCls}
-        disabled={enviando}
+        disabled={cargando}
         title="Enviar al correo del cliente"
         aria-label={etiqueta}
         onClick={(e) => {
           e.stopPropagation();
-          void enviar();
+          void revisar();
         }}
       >
-        {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+        {cargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
         {!compacto && etiqueta}
       </button>
       {ultimo && (
@@ -97,6 +116,7 @@ export default function BotonEnviarCorreo({ documento, id, etiqueta = 'Enviar po
           Último envío: {new Date(ultimo.createdAt).toLocaleString('sv-SE').slice(0, 16)} a {ultimo.destinatario}
         </span>
       )}
+      {vista && <VentanaCorreo vista={vista} onCerrar={() => setVista(null)} onEnviar={enviar} />}
     </span>
   );
 }

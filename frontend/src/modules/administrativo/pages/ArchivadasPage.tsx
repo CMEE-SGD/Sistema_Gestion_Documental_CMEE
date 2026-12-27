@@ -131,6 +131,9 @@ function useArchivadas() {
   });
 }
 
+const certificadosDe = (orden: OrdenTrabajoDetalle) =>
+  orden.equipos.filter((e) => e.certificados?.length).length;
+
 // ---------------------------------------------------------------------------
 // Sub-componentes
 // ---------------------------------------------------------------------------
@@ -375,7 +378,7 @@ export default function ArchivadasPage() {
               {isLoading ? (
                 <TableSkeleton cols={COLS} />
               ) : visibles.length > 0 ? (
-                visibles.map((f) => (
+                visibles.map((f, i) => (
                   <tr
                     key={f.id}
                     onClick={() =>
@@ -386,6 +389,18 @@ export default function ArchivadasPage() {
                   >
                     <td className="whitespace-nowrap px-4 py-4 font-mono font-medium">
                       <span className="text-primary">{f.orden_trabajo_fisica}</span>
+                      {/* Una sola vez por orden, cuando tiene varios certificados. */}
+                      {visibles[i - 1]?.orden.id !== f.orden.id &&
+                        certificadosDe(f.orden) > 1 && (
+                          <span className="mt-1 block font-sans">
+                            <BotonEnviarCorreo
+                              documento="certificados"
+                              id={f.orden.id}
+                              etiqueta="Enviar todos los certificados"
+                              className="[&>button]:px-2 [&>button]:py-1 [&>button]:text-xs"
+                            />
+                          </span>
+                        )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-sm text-foreground">
                       {formatFecha(f.fecha_ingreso, true)}
