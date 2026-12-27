@@ -30,6 +30,7 @@ import { FacturacionModule } from './facturacion/facturacion.module';
 import { EgresosModule } from './egresos/egresos.module';
 import { InventarioModule } from './inventario/inventario.module';
 import { AlertasModule } from './alertas/alertas.module';
+import { FirmasFisicasModule } from './firmas-fisicas/firmas-fisicas.module';
 import { CorreoModule } from './correo/correo.module';
 
 /** Módulo controlador o servicio para gestionar la entidad AppModule. */
@@ -69,6 +70,7 @@ import { CorreoModule } from './correo/correo.module';
     InventarioModule,
     AlertasModule,
     CorreoModule,
+    FirmasFisicasModule,
   ],
   controllers: [],
   providers: [],

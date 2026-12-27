@@ -6,6 +6,7 @@ import { extname, join, resolve } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { FirmaOrdenService } from '../recepcion-equipos/firma-orden.service';
 import { Adjunto, CorreoService, Mensaje } from './correo.service';
+import { archivoFisico } from '../firmas-fisicas/documentos-firmados';
 import { EnviarCorreoDto } from './dto/enviar-correo.dto';
 
 export const TIPOS_ENVIO = ['PROFORMA', 'ORDEN', 'FIRMA_ORDEN', 'CERTIFICADO', 'FACTURA'] as const;
@@ -188,7 +189,8 @@ export class EnviosService {
     });
     if (!p) throw new NotFoundException('Proforma no encontrada');
     const roles = new Set(p.firmas.map((f) => f.rol));
-    if (!roles.has('SERVICIO_CLIENTE') || !roles.has('JEFE_SEC')) {
+    const escaneada = await archivoFisico(this.prisma, 'PROFORMA', id, p.numero);
+    if (!escaneada && (!roles.has('SERVICIO_CLIENTE') || !roles.has('JEFE_SEC'))) {
       throw new BadRequestException(
         'La proforma se envía cuando la firman Servicio al Cliente y el Jefe de SEC.',
       );
@@ -201,7 +203,7 @@ export class EnviosService {
         para: this.destinatario(p.cliente),
         asunto: `${documento} - Centro de Metrología del Ejército`,
         parrafos: [`Estimados ${p.cliente.nombre}:`, `Adjuntamos la proforma ${p.numero}, firmada.`],
-        adjuntos: [{ nombre: `${p.numero}.pdf`, contenido: Buffer.from(p.firmas[0].pdf) }],
+        adjuntos: [escaneada ?? { nombre: `${p.numero}.pdf`, contenido: Buffer.from(p.firmas[0].pdf) }],
       },
     };
   }
@@ -225,7 +227,8 @@ export class EnviosService {
     const para = this.destinatario(o.cliente);
     const roles = new Set(o.firmas.map((f) => f.rol));
 
-    if (roles.has('CLIENTE')) {
+    const escaneada = await archivoFisico(this.prisma, 'ORDEN', id, numero);
+    if (escaneada || roles.has('CLIENTE')) {
       const documento = `Orden de trabajo ${numero}`;
       return {
         tipo: 'ORDEN',
@@ -234,7 +237,7 @@ export class EnviosService {
           para,
           asunto: `${documento} firmada - Centro de Metrología del Ejército`,
           parrafos: [`Estimados ${o.cliente.nombre}:`, `Adjuntamos la orden de trabajo ${numero} firmada.`],
-          adjuntos: [{ nombre: `${numero}.pdf`, contenido: await this.firmas.pdfFirmado(id) }],
+          adjuntos: [escaneada ?? { nombre: `${numero}.pdf`, contenido: await this.firmas.pdfFirmado(id) }],
         },
       };
     }

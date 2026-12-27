@@ -95,6 +95,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
       cliente_id: number;
       estado?: string;
       firmas?: { rol: string }[];
+      firma_fisica?: boolean;
     }[]
   >([]);
 
@@ -246,7 +247,7 @@ export default function FormOrdenTrabajo({ onSuccess, onCancel }: Props) {
   );
   const estaFirmada = (p: (typeof proformas)[number]) => {
     const roles = new Set((p.firmas ?? []).map((f) => f.rol));
-    return roles.has('SERVICIO_CLIENTE') && roles.has('JEFE_SEC');
+    return p.firma_fisica || (roles.has('SERVICIO_CLIENTE') && roles.has('JEFE_SEC'));
   };
   const proformasDelCliente = delCliente.filter(estaFirmada);
   const proformasSinFirmar = delCliente.length - proformasDelCliente.length;

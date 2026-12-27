@@ -7,6 +7,7 @@ import { Copy, Eye, FileSignature, Link2, Loader2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
+import FirmaFisica, { useFirmaFisica } from '../../../shared/components/molecules/FirmaFisica';
 import {
   generarNotaEntregaPdf,
   mostrarPdf,
@@ -63,6 +64,7 @@ export default function FirmaNotaEntrega({
   const [ocupado, setOcupado] = useState(false);
   const [enlace, setEnlace] = useState('');
   const [copiado, setCopiado] = useState(false);
+  const { data: fisica } = useFirmaFisica('nota', ordenId);
 
   if (!estado) return null;
   const cmee = estado.firmas.find((f) => f.rol === 'CMEE');
@@ -129,6 +131,8 @@ export default function FirmaNotaEntrega({
         <span className="text-emerald-700">
           firmado por {f.certificado_titular} ({new Date(f.createdAt).toLocaleString('es-EC')})
         </span>
+      ) : fisica ? (
+        <span className="text-emerald-700">en el documento en físico</span>
       ) : (
         <span className="text-amber-700">pendiente</span>
       )}
@@ -145,7 +149,9 @@ export default function FirmaNotaEntrega({
         {linea('Conforme (cliente)', cliente)}
       </ul>
 
-      {!soloLectura && !cmee && (
+      <FirmaFisica tipo="nota" id={ordenId} soloLectura={soloLectura} />
+
+      {!soloLectura && !fisica && !cmee && (
         <div className="flex flex-wrap items-center gap-2">
           <SelectorArchivo archivo={p12} onChange={setP12} accept=".p12,.pfx" texto="Elegir certificado (.p12)" className="flex-1 basis-56" />
           <input
@@ -168,7 +174,7 @@ export default function FirmaNotaEntrega({
           <button type="button" className={botonCls} onClick={() => void verFirmado()}>
             <Eye className="h-4 w-4" /> Ver nota firmada
           </button>
-          {!soloLectura && !cliente && (
+          {!soloLectura && !fisica && !cliente && (
             <button type="button" className={botonCls} disabled={ocupado} onClick={() => void generarEnlace()}>
               {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
               Generar enlace para el cliente
@@ -177,7 +183,7 @@ export default function FirmaNotaEntrega({
         </div>
       )}
 
-      {cmee && !cliente && enlace && (
+      {!fisica && cmee && !cliente && enlace && (
         <div className="space-y-1">
           <div className="flex gap-2">
             <input readOnly value={enlace} aria-label="Enlace de firma" onFocus={(e) => e.target.select()} className="w-full rounded-md border border-input bg-background px-3 py-1.5" />

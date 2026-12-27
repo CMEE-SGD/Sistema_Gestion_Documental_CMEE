@@ -24,6 +24,7 @@ import {
 import NotaEntregaModal, { useNotaEntrega } from './NotaEntregaModal';
 import { descargarNotaFirmada, useFirmasNota } from './FirmaNotaEntrega';
 import AvisoDatosCliente from '../../../shared/components/atoms/AvisoDatosCliente';
+import FirmasEntrega, { useFirmasEntrega } from './FirmasEntrega';
 
 interface ComprobanteActual {
   ruta?: string | null;
@@ -95,6 +96,9 @@ export default function EntregaComprobanteModal({
   const notaGuardada = !!notaInfo?.nota;
   const { data: firmasNota } = useFirmasNota(ordenId, isOpen && accion === 'APROBAR');
   const notaFirmada = !!firmasNota?.firmas.length;
+  // Para entregar, la proforma, la orden y la nota deben estar firmadas.
+  const { data: documentos } = useFirmasEntrega(ordenId, isOpen && accion === 'APROBAR');
+  const faltanFirmas = !documentos || documentos.some((d) => d.faltan.length > 0);
   const creditoAprobado = notaInfo?.credito_aprobado ?? null;
   const solicitudPendiente = notaInfo?.solicitud_pendiente ?? null;
   const solicitudRechazada = notaInfo?.solicitud_rechazada ?? null;
@@ -259,7 +263,7 @@ export default function EntregaComprobanteModal({
     if (!accion) return;
     if (accion === 'RECHAZAR' && !observaciones.trim()) return;
     if (accion === 'APROBAR' && !notaGuardada) return;
-    if (accion === 'APROBAR' && faltaPago) return;
+    if (accion === 'APROBAR' && (faltaPago || faltanFirmas)) return;
     mutation.mutate();
   };
 
@@ -347,7 +351,9 @@ export default function EntregaComprobanteModal({
                       <CheckCircle className="h-4 w-4 text-emerald-600" />
                       <span>
                         Nota N.º <strong>{notaInfo?.nota?.numero}</strong> guardada
-                        {notaFirmada
+                        {documentos?.some((d) => d.tipo === 'NOTA' && d.fisico)
+                          ? ' y firmada en físico.'
+                          : notaFirmada
                           ? firmasNota!.firmas.length > 1
                             ? ' y firmada por ambas partes.'
                             : ' y firmada por el CMEE.'
@@ -381,6 +387,8 @@ export default function EntregaComprobanteModal({
                     </div>
                   )}
                 </div>
+
+                <FirmasEntrega documentos={documentos} />
 
                 <AvisoDatosCliente faltan={notaInfo?.datos_faltantes ?? []} />
 
@@ -608,7 +616,7 @@ export default function EntregaComprobanteModal({
                 !accion ||
                 mutation.isPending ||
                 (accion === 'APROBAR' && !notaGuardada) ||
-                (accion === 'APROBAR' && faltaPago)
+                (accion === 'APROBAR' && (faltaPago || faltanFirmas))
               }
               className={cn(
                 'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors disabled:pointer-events-none disabled:opacity-50',
@@ -644,7 +652,10 @@ export default function EntregaComprobanteModal({
 
       <NotaEntregaModal
         isOpen={notaAbierta}
-        onClose={() => setNotaAbierta(false)}
+        onClose={() => {
+          setNotaAbierta(false);
+          queryClient.invalidateQueries({ queryKey: ['firmas-entrega', ordenId] });
+        }}
         ordenId={ordenId}
         ordenFisica={ordenFisica}
       />

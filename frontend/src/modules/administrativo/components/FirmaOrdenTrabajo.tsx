@@ -7,6 +7,7 @@ import { Copy, FileSignature, Link2, Loader2 } from 'lucide-react';
 import api from '../../../core/api/axios';
 import { useAlert } from '../../../shared/components/molecules/AlertModal';
 import SelectorArchivo from '../../../shared/components/molecules/SelectorArchivo';
+import FirmaFisica, { useFirmaFisica } from '../../../shared/components/molecules/FirmaFisica';
 import BotonEnviarCorreo from '../../../shared/components/molecules/BotonEnviarCorreo';
 import { datosOrdenTrabajoPdf, generarOrdenTrabajoPdf } from '../../../shared/utils/ordenTrabajoPdf';
 import type { PosicionFirma } from '../../../shared/components/organisms/SelectorPosicionFirma';
@@ -57,6 +58,7 @@ export default function FirmaOrdenTrabajo({
   const [ocupado, setOcupado] = useState(false);
   const [enlace, setEnlace] = useState('');
   const [copiado, setCopiado] = useState(false);
+  const { data: fisica } = useFirmaFisica('orden', orden.id);
 
   if (!estado || !firmas) return null;
   const cmee = firmas.find((f) => f.rol === 'CMEE');
@@ -113,6 +115,8 @@ export default function FirmaOrdenTrabajo({
         <span className="text-emerald-700">
           firmado por {f.certificado_titular} ({new Date(f.createdAt).toLocaleString('es-EC')})
         </span>
+      ) : fisica ? (
+        <span className="text-emerald-700">en el documento en físico</span>
       ) : (
         <span className="text-amber-700">pendiente</span>
       )}
@@ -129,7 +133,9 @@ export default function FirmaOrdenTrabajo({
         {linea('Entrega conforme (cliente)', cliente)}
       </ul>
 
-      {!soloLectura && !cmee && (
+      <FirmaFisica tipo="orden" id={orden.id} soloLectura={soloLectura} />
+
+      {!soloLectura && !fisica && !cmee && (
         <div className="flex flex-wrap items-center gap-2">
           <SelectorArchivo archivo={p12} onChange={setP12} accept=".p12,.pfx" texto="Elegir certificado (.p12)" className="flex-1 basis-56" />
           <input
@@ -147,15 +153,15 @@ export default function FirmaOrdenTrabajo({
         </div>
       )}
 
-      {!soloLectura && cmee && (
+      {!soloLectura && (cmee || fisica) && (
         <BotonEnviarCorreo
           documento="orden"
           id={orden.id}
-          etiqueta={cliente ? 'Enviar orden firmada por correo' : 'Enviar enlace de firma por correo'}
+          etiqueta={cliente || fisica ? 'Enviar orden firmada por correo' : 'Enviar enlace de firma por correo'}
         />
       )}
 
-      {!soloLectura && cmee && !cliente && (
+      {!soloLectura && !fisica && cmee && !cliente && (
         <div className="space-y-2">
           <button type="button" className={botonCls} disabled={ocupado} onClick={() => void generarEnlace()}>
             {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}

@@ -28,6 +28,7 @@ import {
 import { RegistrarFechasCalibracionDto } from './dto/registrar-fechas-calibracion.dto';
 import { GuardarNotaEntregaDto } from './dto/guardar-nota-entrega.dto';
 import { decodificarNombreArchivo } from '../common/helpers/encoding';
+import { exigirDocumentosFirmados, firmadosEnFisico } from '../firmas-fisicas/documentos-firmados';
 import { borrarArchivosFoto, exigirFotos } from './fotos';
 
 /** Lo que aparece en el PDF de la orden, para saber si una edición lo cambia. */
@@ -633,7 +634,10 @@ export class RecepcionEquiposService {
       );
     }
     const roles = new Set(proforma.firmas.map((f) => f.rol));
-    if (!roles.has('SERVICIO_CLIENTE') || !roles.has('JEFE_SEC')) {
+    if (
+      (!roles.has('SERVICIO_CLIENTE') || !roles.has('JEFE_SEC')) &&
+      !(await firmadosEnFisico(this.prisma, 'PROFORMA', [proformaId])).has(proformaId)
+    ) {
       throw new BadRequestException(
         `La proforma ${proforma.numero} aún no está firmada por Servicio al Cliente y el Jefe de SEC. Fírmela antes de crear la orden.`,
       );
@@ -1050,6 +1054,7 @@ export class RecepcionEquiposService {
         // Si cambió algo que sale impreso, las firmas ya no respaldan la orden.
         if (huellaImpresa(actual) !== huellaImpresa(despues)) {
           await tx.ordenTrabajoFirma.deleteMany({ where: { orden_id: id } });
+          await tx.documentoFirmadoFisico.deleteMany({ where: { tipo: 'ORDEN', referencia_id: id } });
           await tx.enlaceFirmaOrden.deleteMany({ where: { orden_id: id } });
         }
         return despues;
@@ -1709,6 +1714,7 @@ export class RecepcionEquiposService {
           'Antes de entregar debe llenar la nota de entrega de la orden.',
         );
       }
+      await exigirDocumentosFirmados(this.prisma, ordenId);
 
       await this.finalizarEntrega(
         ordenId,
@@ -1867,6 +1873,7 @@ export class RecepcionEquiposService {
     if (!orden.nota_entrega) {
       throw new BadRequestException('Antes de entregar debe llenar la nota de entrega de la orden.');
     }
+    await exigirDocumentosFirmados(this.prisma, ordenId);
     return { orden, pendientes };
   }
 
@@ -2162,6 +2169,7 @@ export class RecepcionEquiposService {
         });
         // Cambiar la nota deja sin valor lo firmado y los enlaces enviados.
         await tx.notaEntregaFirma.deleteMany({ where: { nota_id: existente.id } });
+        await tx.documentoFirmadoFisico.deleteMany({ where: { tipo: 'NOTA', referencia_id: ordenId } });
         await tx.enlaceFirmaNota.updateMany({
           where: { nota_id: existente.id, usado_en: null, revocado_en: null },
           data: { revocado_en: new Date() },
