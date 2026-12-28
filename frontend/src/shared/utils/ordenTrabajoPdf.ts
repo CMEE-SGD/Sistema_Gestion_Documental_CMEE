@@ -14,7 +14,8 @@ export interface OrdenTrabajoEquipoPdf {
   equipo: string;
   marca?: string;
   modelo?: string;
-  serie_codigo?: string;
+  serie?: string;
+  codigo_cmee?: string;
   laboratorio?: string;
   accesorios?: string;
   tipo_requerimiento?: string; // 'GENERAL' | 'ESPECIFICO' | ''
@@ -145,8 +146,9 @@ export function datosOrdenTrabajoPdf(orden: OrdenParaPdf): OrdenTrabajoPdfDatos 
       equipo: e.equipo_descripcion,
       marca: e.marca ?? '',
       modelo: e.modelo ?? '',
-      // Serie y código CMEE en la misma columna ("SERIE / CÓDIGO").
-      serie_codigo: [e.codigo_serie, e.codigo_cmee].filter(Boolean).join(' / '),
+      // Serie del fabricante y código CMEE son datos distintos: van en columnas separadas.
+      serie: e.codigo_serie ?? '',
+      codigo_cmee: e.codigo_cmee ?? '',
       laboratorio: (e.laboratorio?.nombre ?? '').replace(/^Laboratorio\s+/i, 'Lab. '),
       accesorios: e.accesorios ?? '',
       tipo_requerimiento: e.tipo_requerimiento ?? '',
@@ -319,8 +321,8 @@ export async function generarOrdenTrabajoPdf(
     const altoHead = 13;
     const altoFila = 12.6;
     const altoCuerpo = altoFila * FILAS_POR_HOJA;
-    const colsEq = [16, 104, 72, 70, 96, 90, ANCHO - 16 - 104 - 72 - 70 - 96 - 90];
-    const encEq = ['ORD', 'EQUIPO', 'MARCA', 'MODELO', 'SERIE / CÓDIGO', 'LAB', 'ACCESORIOS'];
+    const colsEq = [16, 92, 58, 58, 66, 74, 60, ANCHO - 16 - 92 - 58 - 58 - 66 - 74 - 60];
+    const encEq = ['ORD', 'EQUIPO', 'MARCA', 'MODELO', 'SERIE', 'CÓDIGO CMEE', 'LAB', 'ACCESORIOS'];
     const yTabla = 204;
     rect(MI, yTabla, ANCHO, altoHead + altoCuerpo, 5, { borde: OSCURO, grosor: 1 });
     rect(MI, yTabla, ANCHO, altoHead, 5, { relleno: OSCURO });
@@ -336,7 +338,7 @@ export async function generarOrdenTrabajoPdf(
       texto(String(h * FILAS_POR_HOJA + i + 1), 0, yf + 8.8, { s: 6.5, centroEn: [MI, MI + colsEq[0]] });
       const e = filas[i];
       if (!e) continue;
-      const celdas = [e.equipo, e.marca ?? '', e.modelo ?? '', e.serie_codigo ?? '', e.laboratorio ?? '', e.accesorios ?? ''];
+      const celdas = [e.equipo, e.marca ?? '', e.modelo ?? '', e.serie ?? '', e.codigo_cmee ?? '', e.laboratorio ?? '', e.accesorios ?? ''];
       let x = MI + colsEq[0];
       celdas.forEach((v, j) => {
         const wcol = colsEq[j + 1];
