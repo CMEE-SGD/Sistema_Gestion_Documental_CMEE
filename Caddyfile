@@ -17,3 +17,8 @@ sgd.cmee.mil.ec {
 		reverse_proxy frontend:80
 	}
 }
+
+revistachasqui.cmee.mil.ec {
+	encode gzip
+	reverse_proxy revistas-web:80
+}
